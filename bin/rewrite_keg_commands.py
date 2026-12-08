@@ -48,20 +48,37 @@ def find_subset_file(folder: str, subset: str) -> str:
     sys.exit(f"ERROR: subset file {subset!r} not found in {folder!r} or ./")
 
 
-def load_fasta(pathname: str) -> dict[str, list[str]]:
-    """Read a FASTA into {name: raw record lines}, names darkspace-parsed."""
-    records: dict[str, list[str]] = {}
+COPY_CHUNK_BYTES = 1024 * 1024
+
+
+def index_fasta(pathname: str) -> dict[str, tuple[int, int]]:
+    """Index a FASTA into {name: (start_byte, end_byte)}, names darkspace-parsed.
+
+    Only byte offsets are kept in memory, so 10-40 Gbp genomes use a few MB
+    rather than tens of GB of Python line strings.
+    """
+    index: dict[str, tuple[int, int]] = {}
     name: str | None = None
-    with open(pathname) as handle:
-        for line in handle:
-            if line.startswith(">"):
-                name = line[1:].split()[0]
-                records[name] = [line]
+    start = 0
+    with open(pathname, "rb") as handle:
+        while True:
+            pos = handle.tell()
+            line = handle.readline()
+            if not line:
+                break
+            if line.startswith(b">"):
+                if name is not None:
+                    index[name] = (start, pos)
+                header = line[1:].split(None, 1)
+                if not header:
+                    sys.exit(f"ERROR: empty FASTA header at byte {pos} in {pathname}")
+                name = header[0].decode("ascii")
+                start = pos
             elif name is None:
                 sys.exit(f"ERROR: sequence data before any header in {pathname}")
-            else:
-                records[name].append(line)
-    return records
+        if name is not None:
+            index[name] = (start, handle.tell())
+    return index
 
 
 def subset_names(pathname: str) -> list[str]:
@@ -81,38 +98,58 @@ def block_fasta_path(folder: str, subset: str) -> str:
 
 
 def build_block_fasta(
-    subset_path: str, fasta: dict[str, list[str]], output_path: str
+    subset_path: str,
+    fasta_handle: typing.BinaryIO,
+    fasta_index: dict[str, tuple[int, int]],
+    output_path: str,
 ) -> int:
-    """Write the subset's sequences from the genome FASTA; return the count."""
+    """Copy the subset's raw records from the genome FASTA; return the count."""
     names = subset_names(subset_path)
-    missing = [name for name in names if name not in fasta]
+    missing = [name for name in names if name not in fasta_index]
     if missing:
         sys.exit(f"ERROR: {subset_path} names {missing[:3]}... absent from the genome FASTA")
-    with open(output_path, "w") as out:
+    with open(output_path, "wb") as out:
         for name in names:
-            out.writelines(fasta[name])
+            start, end = fasta_index[name]
+            fasta_handle.seek(start)
+            remaining = end - start
+            while remaining > 0:
+                chunk = fasta_handle.read(min(COPY_CHUNK_BYTES, remaining))
+                if not chunk:
+                    sys.exit(f"ERROR: unexpected EOF copying {name!r} for {output_path}")
+                out.write(chunk)
+                remaining -= len(chunk)
     return len(names)
 
 
 def rewrite_line(
     line: str,
-    ref_fasta: dict[str, list[str]],
-    query_fasta: dict[str, list[str]],
+    ref_handle: typing.BinaryIO,
+    ref_index: dict[str, tuple[int, int]],
+    query_handle: typing.BinaryIO,
+    query_index: dict[str, tuple[int, int]],
     built: dict[str, int],
+    default_folder: str = "",
 ) -> str:
     """Swap one command's .2bit sequence args for per-block FASTAs, building them once."""
 
-    def swap(match: re.Match, fasta: dict[str, list[str]], multiple: bool) -> str:
-        folder, subset = match.group("folder"), match.group("subset")
+    def swap(
+        match: re.Match,
+        handle: typing.BinaryIO,
+        index: dict[str, tuple[int, int]],
+        multiple: bool,
+    ) -> str:
+        folder = match.group("folder") or default_folder
+        subset = match.group("subset")
         output = block_fasta_path(folder, subset)
         if output not in built:
             built[output] = build_block_fasta(
-                find_subset_file(folder, subset), fasta, output
+                find_subset_file(folder, subset), handle, index, output
             )
         return f"{output}{'[multiple]' if multiple else ''}"
 
-    line, n_target = TARGET_RE.subn(lambda m: swap(m, ref_fasta, True), line)
-    line, n_query = QUERY_RE.subn(lambda m: swap(m, query_fasta, False), line)
+    line, n_target = TARGET_RE.subn(lambda m: swap(m, ref_handle, ref_index, True), line)
+    line, n_query = QUERY_RE.subn(lambda m: swap(m, query_handle, query_index, False), line)
     if n_target != 1 or n_query != 1:
         sys.exit(f"ERROR: expected exactly 1 ref + 1 query .2bit arg, got {n_target}/{n_query}: {line!r}")
     return line
@@ -135,14 +172,19 @@ def main(argv: typing.Sequence[str] | None = None) -> None:
     if missing:
         sys.exit(f"ERROR: missing required arguments: {', '.join(missing)}")
 
-    ref_fasta = load_fasta(args.ref_fasta)
-    query_fasta = load_fasta(args.query_fasta)
+    ref_index = index_fasta(args.ref_fasta)
+    query_index = index_fasta(args.query_fasta)
 
     with open(args.commands) as handle:
         lines = handle.read().splitlines()
 
     built: dict[str, int] = {}
-    rewritten = [rewrite_line(line, ref_fasta, query_fasta, built) for line in lines if line.strip()]
+    with open(args.ref_fasta, "rb") as ref_handle, open(args.query_fasta, "rb") as query_handle:
+        rewritten = [
+            rewrite_line(line, ref_handle, ref_index, query_handle, query_index, built, args.data_folder)
+            for line in lines
+            if line.strip()
+        ]
 
     if not rewritten:
         sys.exit(f"ERROR: {args.commands} holds no commands to rewrite")

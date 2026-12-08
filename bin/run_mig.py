@@ -15,6 +15,7 @@
 #      rejects the keyword (upstream TypeErrors on the first submitted pair).
 #   2. GPU_queue.__len__ reads self instead of a module-level "gpu_queue" that
 #      does not exist (upstream NameErrors as soon as a pair is submitted).
+#   3. Drain loop sleeps refresh_time instead of busy-waiting at 100% CPU.
 
 import argparse
 import datetime
@@ -604,6 +605,8 @@ def main() -> None:
 
         # wait for GPU sections to complete by checking uid files
         while len(gpu_queue) > 0:
+            # make_lastz_chains patch (upstream bug): avoid 100% CPU spin loop.
+            time.sleep(refresh_time)
             # update gpu queue by checking for new uid files
             gpu_queue.check_completion()
 

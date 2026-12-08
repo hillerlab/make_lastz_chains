@@ -86,7 +86,12 @@ def two_bit_regions(two_bit, regions, unmask, workdir, tag):
         cmd.insert(1, "-noMask")
     # One record per '>'; the sequence is everything after the header line, with
     # the line breaks removed (string methods, not a Python loop over lines).
-    recs = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.split(">")
+    try:
+        res = subprocess.run(cmd, check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as err:
+        detail = (err.stderr or "").strip()
+        sys.exit(f"fill_gaps: twoBitToFa failed (exit {err.returncode}) on {tag}: {detail}")
+    recs = res.stdout.split(">")
     os.remove(lst)
     if len(recs) - 1 != len(regions):
         sys.exit(f"fill_gaps: twoBitToFa returned {len(recs) - 1} of {len(regions)} {tag} regions")
@@ -108,6 +113,14 @@ def write_shard(job):
     instead of every gap of the genome; records, gap ids and their order are the same
     whether the shards are written one after another or by several workers."""
     k, lo, part, width, a = job
+    # lastz's [multiple] target buffer caps concatenated sequences at 2^31 - 11 bp
+    # (plus a 1-byte separator per record). Fail early with an actionable hint.
+    t_total = sum((g[3] - g[2]) + 1 for g in part)
+    if t_total >= (1 << 31) - 11:
+        sys.exit(
+            f"fill_gaps: shard {k:05d} has {t_total} target bp, exceeding lastz's "
+            f"2^31-11 [multiple] buffer limit; increase --fill_hspz_shards"
+        )
     t_seqs = two_bit_regions(a.t2bit, [(g[1], g[2], g[3]) for g in part], a.unmask, a.out, f"t{k:05d}")
     # Query regions on the forward strand; '-' chains are reverse-complemented below.
     q_regions = [(g[4], g[8] - g[6], g[8] - g[5]) if g[7] == "-" else (g[4], g[5], g[6])

@@ -120,7 +120,7 @@ cat > "${pair_dir}/params.json" <<EOF
     "fill_lastz_l":                3000,
 
     "skip_clean_chain":       false,
-    "clean_chain_parameters": "-LRfoldThreshold=2.5 -doPairs -LRfoldThresholdPairs=10 -maxPairDistance=10000 -maxSuspectScore=100000 -minBrokenChainScore=75000",
+    "clean_chain_parameters": "--lr-fold-threshold 2.5 --do-pairs --lr-fold-threshold-pairs 10 --max-pair-distance 10000 --max-suspect-score 100000 --min-broken-chain-score 75000"
 }
 EOF
 

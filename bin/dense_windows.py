@@ -386,9 +386,13 @@ def main_masked(a, paths, work, threads, state, rsizes, qsizes, rnames, qnames):
             write_bed(f"{a.prefix}.query.bed", qivs)
         del rwin, qwin
     drop_regions = triggered and a.mode == "filter"
-    os.makedirs(a.out, exist_ok=True)
+    # In fail mode with a trigger, Nextflow aborts right after reading the
+    # report, so still count anchors_in_regions without writing kept/*.segments.
+    out = None if (a.mode == "fail" and triggered) else a.out
+    if out:
+        os.makedirs(out, exist_ok=True)
     state.update(
-        rflag=flags(rivs, a.window), qflag=flags(qivs, a.window), out=a.out, drop_regions=drop_regions,
+        rflag=flags(rivs, a.window), qflag=flags(qivs, a.window), out=out, drop_regions=drop_regions,
         mask={c: ([s for s, _ in v], [e for _, e in v]) for c, v in mask.items()},
     )
 

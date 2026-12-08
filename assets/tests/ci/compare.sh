@@ -41,7 +41,7 @@ fi
 # ── e2e full pipeline ────────────────────────────────────────────────────────
 echo ">> compare: e2e full pipeline"
 rm -rf assets/tests/work/e2e_results
-"$NF" run main.nf -params-file assets/tests/ci/e2e_params.json -c assets/tests/ci/e2e.config -profile docker -w assets/tests/work/nf_work >/dev/null 2>&1 || { echo "!! e2e run FAILED"; FAIL=1; }
+"$NF" run main.nf -params-file assets/tests/ci/e2e_params.json -c assets/tests/ci/e2e.config -profile docker -w assets/tests/work/nf_work >"$REPORT/e2e.log" 2>&1 || { echo "!! e2e run FAILED — see $REPORT/e2e.log"; FAIL=1; }
 
 if [ -f assets/tests/work/e2e_results/07_final/*.chain.gz ]; then
   zcat assets/tests/work/e2e_results/07_final/*.chain.gz > "$REPORT/e2e_final.chain"
@@ -63,7 +63,7 @@ fi
 # ── clean-step (CBA) ─────────────────────────────────────────────────────────
 echo ">> compare: clean-step (CBA) pipeline"
 rm -rf assets/tests/work/cba_results
-"$NF" run main.nf -params-file assets/tests/ci/cba_params.json -c assets/tests/ci/cba.config -profile docker -w assets/tests/work/nf_work >/dev/null 2>&1 || { echo "!! cba run FAILED"; FAIL=1; }
+"$NF" run main.nf -params-file assets/tests/ci/cba_params.json -c assets/tests/ci/cba.config -profile docker -w assets/tests/work/nf_work >"$REPORT/cba.log" 2>&1 || { echo "!! cba run FAILED — see $REPORT/cba.log"; FAIL=1; }
 
 if [ -f assets/tests/work/cba_results/07_final/*.chain.gz ]; then
   zcat assets/tests/work/cba_results/07_final/*.chain.gz > "$REPORT/cba_final.chain"

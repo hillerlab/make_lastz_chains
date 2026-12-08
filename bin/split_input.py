@@ -7,8 +7,13 @@
 #                      Maximilian Haeussler, Anton Nekrutenko
 #
 # The kegalign-full conda package does not ship scripts/mps-mig, so both scripts
-# live here; Nextflow prepends bin/ to PATH inside the container. Keep verbatim —
-# re-vendor from upstream rather than patching locally.
+# live here; Nextflow prepends bin/ to PATH inside the container. Keep as close
+# to verbatim as possible — re-vendor from upstream rather than patching locally.
+#
+# Local deviations from upstream, each marked "make_lastz_chains patch" inline:
+#   1. twobit_wrapper checks faToTwoBit returncode instead of ignoring failures.
+#   2. split_chr tracks seen_inds in a set (O(N) vs O(N^2) on fragmented assemblies).
+#   3. Process pools respect SPLIT_INPUT_CPUS so a task does not exceed task.cpus.
 
 """
 Split an input genome file into multiple files with size near goal_bp. Individual chromosomes are not split.
@@ -186,6 +191,11 @@ def convert_to_2bit(root_dir: str) -> None:
                 commands.append(command)
 
     cpus_available = len(os.sched_getaffinity(0))
+    # make_lastz_chains patch (upstream bug): cap worker count to SPLIT_INPUT_CPUS
+    # so the task stays within Nextflow's task.cpus allocation on large nodes.
+    cpu_cap = int(os.environ.get("SPLIT_INPUT_CPUS", "0") or "0")
+    if cpu_cap > 0 and cpus_available > cpu_cap:
+        cpus_available = cpu_cap
     num_commands = len(commands)
     if cpus_available > num_commands:
         cpus_available = num_commands
@@ -211,6 +221,9 @@ def twobit_wrapper(command: str) -> None:
         print(f"{stdout}", file=sys.stdout)
     if stderr:
         print(f"{stderr}", file=sys.stderr)
+    # make_lastz_chains patch (upstream bug): fail loudly if faToTwoBit exits non-zero.
+    if process.returncode != 0:
+        raise RuntimeError(f"faToTwoBit exited with {process.returncode}: {command}")
 
 
 def split_chr(
@@ -241,14 +254,16 @@ def split_chr(
         files[bin_no].append(i)
         i += 1
 
-    seen_inds = []  # for sanity checking
+    # make_lastz_chains patch (upstream bug): set instead of list avoids O(N^2)
+    # membership scans on fragmented genomes with 100k+ scaffolds.
+    seen_inds: set[int] = set()  # for sanity checking
 
     for bin_no, chr_indexes in files.items():
         bin_size = 0
 
         for ind in chr_indexes:
             assert ind not in seen_inds  # sanity check
-            seen_inds.append(ind)
+            seen_inds.add(ind)
             bin_size += target_fasta.sequences[ind].length
 
         if debug:
@@ -350,6 +365,11 @@ if __name__ == "__main__":
         ]
 
         cpus_available = len(os.sched_getaffinity(0))
+        # make_lastz_chains patch (upstream bug): cap worker count to SPLIT_INPUT_CPUS
+        # so parallel FASTA loading does not OOM on high-core hosts.
+        cpu_cap = int(os.environ.get("SPLIT_INPUT_CPUS", "0") or "0")
+        if cpu_cap > 0 and cpus_available > cpu_cap:
+            cpus_available = cpu_cap
         if cpus_available > bin_count:
             cpus_available = bin_count
 
