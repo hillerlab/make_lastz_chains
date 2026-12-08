@@ -79,8 +79,8 @@ process KEGALIGN_MPS {
     # ── reference / query → similarly sized chromosome bins ──────────────────
     # Upstream's splitter, on the FASTA the subworkflow already produced. It
     # writes chunk_N plus chunk_N.2bit, which is what the pair worker symlinks.
-    split_input.py --input ${reference_fa} --out ref_split   --to_2bit --goal_bp ${goal_bp} --max_chunks ${max_chunks}
-    split_input.py --input ${query_fa}     --out query_split --to_2bit --goal_bp ${goal_bp} --max_chunks ${max_chunks}
+    SPLIT_INPUT_CPUS=${task.cpus} split_input.py --input ${reference_fa} --out ref_split   --to_2bit --goal_bp ${goal_bp} --max_chunks ${max_chunks}
+    SPLIT_INPUT_CPUS=${task.cpus} split_input.py --input ${query_fa}     --out query_split --to_2bit --goal_bp ${goal_bp} --max_chunks ${max_chunks}
 
     if find ref_split query_split -name 'chunk_*' -empty | grep -q .; then
         echo "split_input.py produced an empty bin — KegAlign would align nothing for it." >&2

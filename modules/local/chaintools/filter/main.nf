@@ -21,7 +21,7 @@ process CHAINTOOLS_FILTER {
         'ghcr.io/alejandrogzi/chaintools:latest' }"
 
     input:
-    tuple val(meta), path(chain)
+    tuple val(meta), path(chain, stageAs: 'input/*')
     val  min_chain_score
 
     output:

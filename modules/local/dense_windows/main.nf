@@ -74,9 +74,16 @@ process DENSE_WINDOWS {
     """
 
     stub:
+    def has_mask = mask_reference_bed ? 'true' : 'false'
+    def mask_name = mask_reference_bed ? mask_reference_bed.name : ''
     """
     DENSE_TRIGGERED=no
     printf 'mode\\t%s\\ntriggered\\tno\\n' ${mode} > ${reference_name}.${query}.dense_windows.tsv
+    if [ "${has_mask}" = true ]; then
+        printf 'mask_reference_bed\\t%s\\nmask_reference_regions\\t1\\nmask_reference_regions_bp\\t0\\nanchors_in_mask\\t0\\nanchors_in_mask_pct\\t0.00\\n' '${mask_name}' >> ${reference_name}.${query}.dense_windows.tsv
+        mkdir -p kept
+        cp segments/*.segments kept/
+    fi
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

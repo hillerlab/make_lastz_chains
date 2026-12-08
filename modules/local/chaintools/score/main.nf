@@ -5,8 +5,10 @@ Distributed under the terms of the Apache License, Version 2.0.
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    CHAINTOOLS_SCORE — Remove chains that are primiarily the result of
-    repeats of degenerated DNA. Output is a suffixed .scored.chain file.
+    CHAINTOOLS_SCORE — Recompute chain scores from reference and query sequences
+    (equivalent to UCSC chainScore, linearGap=loose). Streams without buffering;
+    CHAINTOOLS_MERGE_FILLED_CHAINS performs the downstream score-descending sort.
+    Output is a suffixed .scored.chain file.
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -42,7 +44,6 @@ process CHAINTOOLS_SCORE {
         --reference $reference \\
         --query $query \\
         --threads ${task.cpus} \\
-        --sort-by-score \\
         --out-chain ${prefix}.scored.chain
 
     cat <<-END_VERSIONS > versions.yml

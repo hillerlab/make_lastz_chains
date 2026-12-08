@@ -52,6 +52,7 @@ process LASTZ_SEGMENTED {
     # One segments file: \$1 the file, \$2 its id (the file name without .segments).
     lastz_one() {
         local segment=\$1 id=\$2 strand ref safe query qseq refseq all_fa q
+        [ -s "\$segment" ] || return 0
 
         # lastz's 2bit loader concatenates every sequence of a [multiple] file into
         # one buffer capped at 2^31-11 bp, which whole-genome 2bits overflow. The
@@ -131,7 +132,7 @@ process LASTZ_SEGMENTED {
               --inner=${lastz_h} \\
               --ydrop=${lastz_y} \\
               --strand=\$strand \\
-              \$refseq \$qseq \\
+              "\$refseq" "\$qseq" \\
             | axtToPsl /dev/stdin ${reference_chrom_sizes} ${query_chrom_sizes} pairs/\${safe}.psl
 
             if [ -s "pairs/\${safe}.psl" ]; then
@@ -165,9 +166,11 @@ process LASTZ_SEGMENTED {
     stub:
     n_segments = segments instanceof Collection ? segments.size() : 1
     """
-    mkdir -p psl/${meta.reference}
+    chrom=\$(awk 'NF { print \$1; exit }' ${reference_chrom_sizes})
+    chrom="\${chrom:-${meta.reference}}"
+    mkdir -p "psl/\${chrom}"
     for segment in ${segments}; do
-        echo | gzip -c > "psl/${meta.reference}/\$(basename "\$segment" .segments).r1.psl.gz"
+        echo | gzip -c > "psl/\${chrom}/\$(basename "\$segment" .segments).r1.psl.gz"
     done
 
     cat <<-END_VERSIONS > versions.yml

@@ -42,7 +42,7 @@ process CHAINTOOLS_MERGE {
     // allocation leaves that room. Spilling does not change the output.
     def max_gb    = task.memory ? Math.max(1L, task.memory.toGiga().intdiv(2)) : 16
     """
-    ls *.chain > chains.list
+    find . -maxdepth 1 -name '*.chain' | sed 's|^\\./||' | sort > chains.list
 
     chaintools merge \\
         $args \\

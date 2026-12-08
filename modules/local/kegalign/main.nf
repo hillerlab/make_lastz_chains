@@ -54,8 +54,8 @@ process KEGALIGN {
     """
     mkdir -p work
 
-    if [ \$(stat -c%s ${query_fa}) -gt 6442450944 ]; then
-        echo "KegAlign cannot align query genomes above ~6 GB (its query DRAM buffer): ${query_fa} is \$(stat -c%s ${query_fa}) bytes. Use --aligner lastz (or hspz, query permitting) for this pair." >&2
+    if [ \$(stat -L -c%s ${query_fa}) -gt 6442450944 ]; then
+        echo "KegAlign cannot align query genomes above ~6 GB (its query DRAM buffer): ${query_fa} is \$(stat -L -c%s ${query_fa}) bytes. Use --aligner lastz (or hspz, query permitting) for this pair." >&2
         exit 1
     fi
 

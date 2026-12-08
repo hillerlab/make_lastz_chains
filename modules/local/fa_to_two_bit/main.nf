@@ -25,10 +25,12 @@ process FA_TO_TWO_BIT {
     // exceed the 32-bit offset limit, ~4 GB file ≈ 16 Gbp). lastz cannot read
     // v1 directly, so we only enable -long for large genomes; smaller ones get
     // v0 and bin/run_lastz.py reads the .2bit natively (matches upstream).
-    // Threshold: 4 GB of FASTA (~1 GB v0 .2bit) leaves a wide safety margin.
+    // Threshold: 4 GB of uncompressed FASTA (~1 GB v0 .2bit), or 1 GB for
+    // gzipped FASTA (~4 GB uncompressed), leaves a wide safety margin.
     // params.force_long_2bit overrides the size check so the v1 path can be
     // exercised on small genomes for parity testing.
-    def need_long = params.force_long_2bit || genome_fa.size() > 4L * 1024 * 1024 * 1024
+    def size_limit = genome_fa.name.endsWith('.gz') ? 1L * 1024 * 1024 * 1024 : 4L * 1024 * 1024 * 1024
+    def need_long = params.force_long_2bit || genome_fa.size() > size_limit
     def use_long = need_long ? '-long' : ''
     """
     faToTwoBit ${use_long} ${genome_fa} ${genome_name}.2bit

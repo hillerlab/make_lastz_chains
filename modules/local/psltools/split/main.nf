@@ -52,8 +52,7 @@ process PSLTOOLS_SPLIT {
     stub:
     def prefix = task.ext.prefix ?: "${meta.id}"
     """
-    touch *.psl
-    touch *.psl.gz
+    touch stub.psl
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

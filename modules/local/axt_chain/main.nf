@@ -23,7 +23,7 @@ process AXT_CHAIN {
     path query_twobit
     val  min_chain_score
     val  chain_linear_gap
-    val  lastz_q             // path to score matrix file, or empty string ''
+    path lastz_q             // optional score matrix file, or []
 
     output:
     tuple val(meta), path("*.chain"), emit: chain
@@ -55,6 +55,16 @@ process AXT_CHAIN {
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         ucsc-axtchain: \$(axtChain 2>&1 | grep version | awk '{print \$NF}' || echo 'N/A')
+    END_VERSIONS
+    """
+
+    stub:
+    """
+    touch ${bundle}.chain
+
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        ucsc-axtchain: 'stub'
     END_VERSIONS
     """
 }

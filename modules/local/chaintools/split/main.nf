@@ -55,8 +55,7 @@ process CHAINTOOLS_SPLIT {
     stub:
     """
     mkdir -p chains
-    touch chains/*.chain
-    touch chains/*.chain.gz
+    touch chains/part.00001.chain
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
