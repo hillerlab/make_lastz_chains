@@ -429,6 +429,17 @@ densest block holds 28k against a threshold of 100k), even though each extension
     run without the BED had 288 jobs time out at 1 h and 72 at 4 h, and was still running after 13 h (about 950 CPU
     h of LASTZ so far). Final chains: 15.9 M, largest 82.9 Mb aligned, and 0.03 Mb of aligned bases inside the BED.
 
+### Chain merge spills at half its memory
+
+- **Why.** `CHAINTOOLS_MERGE` (and `CHAINTOOLS_MERGE_FILLED_CHAINS`) passed the whole allocation as `--max-gb`, the
+  in-memory budget before `chaintools merge` spills sorted runs to disk. The budget's estimate leaves out allocation
+  overhead: the lungfish merge (49 bundles, 4.0 billion chains, 1.28 TB of chain text) was killed at 700 GB before it
+  spilled.
+- **Change.** `--max-gb` is half the task's memory (at least 1). Spilling does not change the output (the id order is
+  total over the written fields).
+- **Verification.** The lungfish merge with `--max-gb 150` spilled 13 runs and finished in 35.2 h with a 201 GB peak
+  (1.34 × the budget). The e2e and CBA goldens match (`--max-gb 8` at the default 16 GB).
+
 ### chainc on one thread
 
 - **Why.** With 4 threads, `chainc` ran out of memory at random on close pairs. Against the mouse, HLcriGri3 and

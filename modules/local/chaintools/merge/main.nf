@@ -35,7 +35,12 @@ process CHAINTOOLS_MERGE {
     def args      = task.ext.args ?: ''
     def prefix    = task.ext.prefix ?: "${meta.id}"
     def sort_by   = task.ext.sort_by ?: 'id'
-    def max_gb    = task.memory ? task.memory.toGiga() : 32
+    // --max-gb is the in-memory budget before merge spills sorted runs to
+    // disk. Its estimate leaves out allocation overhead: with --max-gb 150 the
+    // 4.0-billion-chain lungfish merge peaked at 201 GB, and with the whole
+    // 700 GB allocation as budget it was killed before it spilled. Half the
+    // allocation leaves that room. Spilling does not change the output.
+    def max_gb    = task.memory ? Math.max(1L, task.memory.toGiga().intdiv(2)) : 16
     """
     ls *.chain > chains.list
 
