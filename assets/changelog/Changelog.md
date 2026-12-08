@@ -429,6 +429,18 @@ densest block holds 28k against a threshold of 100k), even though each extension
     run without the BED had 288 jobs time out at 1 h and 72 at 4 h, and was still running after 13 h (about 950 CPU
     h of LASTZ so far). Final chains: 15.9 M, largest 82.9 Mb aligned, and 0.03 Mb of aligned bases inside the BED.
 
+### chainc on one thread
+
+- **Why.** With 4 threads, `chainc` ran out of memory at random on close pairs. Against the mouse, HLcriGri3 and
+  HLellTal1 failed `CHAINC` at 400, 600, 800 and 1,000 GB within 4–8 min, while HLcriGam1 and HLarvAmp1 passed at
+  400 GB with peaks of 148–156 GB. chainc nets the chains in parallel, so its peak depends on how the threads overlap.
+- **Change.** `CHAINC` gets 1 CPU (was 4), hence `--threads 1`. HLcriGri3 and HLellTal1 then passed at 400 GB in
+  23–25 min, and the two axolotl pairs of the benchmark ran it the same way.
+- **Verification.** The output does not depend on `--threads`. Two CHAINC tasks of the 22-pair benchmark (hg38 ×
+  galGal6, hg38 × mm39), re-run with 1, 4 and 8 threads in the 4.0.0-rc3 image, give md5-identical cleaned chains,
+  removed-alignment BEDs and id maps, equal to the production output (4 threads). hg38 × mm39 takes 40 s with 1
+  thread and 29 s with 4. The e2e and CBA goldens match.
+
 ### FILL_GAPS one shard at a time
 
 - **Why.** `fill_gaps.py extract` held the sequences of every gap of a query in memory before writing the shards.
