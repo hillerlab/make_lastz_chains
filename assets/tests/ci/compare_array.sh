@@ -25,14 +25,15 @@ mkdir -p "$W"
 printf '%s\n' "$D/test_query.fa" "$D/test_reference.fa" > "$W/queries.txt"
 printf '{"array": "%s", "query_name": null, "query_genome": null}\n' "$W/queries.txt" > "$W/array.json"
 
+# --save_segments: 02_hspz/segments is published only on request (2cd98d8).
 echo ">> run: --array (2 queries, one hspZ batch)"
-"$NF" run main.nf -profile "$P" -params-file "$W/array.json" \
+"$NF" run main.nf -profile "$P" -params-file "$W/array.json" --save_segments \
     --outdir "$W/array" -w "$W/nf_work" > "$W/array.log" 2>&1 \
   || { echo "!! --array run FAILED — see $W/array.log"; exit 1; }
 
 for q in test_query test_reference; do
   echo ">> run: single query $q"
-  "$NF" run main.nf -profile "$P" --query_name "$q" --query_genome "$D/$q.fa" \
+  "$NF" run main.nf -profile "$P" --query_name "$q" --query_genome "$D/$q.fa" --save_segments \
       --outdir "$W/$q" -w "$W/nf_work" > "$W/$q.log" 2>&1 \
     || { echo "!! single run $q FAILED — see $W/$q.log"; exit 1; }
 
