@@ -429,6 +429,25 @@ densest block holds 28k against a threshold of 100k), even though each extension
     run without the BED had 288 jobs time out at 1 h and 72 at 4 h, and was still running after 13 h (about 950 CPU
     h of LASTZ so far). Final chains: 15.9 M, largest 82.9 Mb aligned, and 0.03 Mb of aligned bases inside the BED.
 
+### DENSE_WINDOWS memory and time from its segments
+
+- **Why.** `DENSE_WINDOWS` asked for 8 GB × attempt. Close pairs need more: the rodents against the mouse read
+  ~19 GB of segments and peaked at ~38 GB, so they passed at the 4th attempt, and the lungfish needed 800 GB. Retries
+  cost more than their own time. When a run is stopped while a task runs, and a later run passes that task only on a
+  retry, every following `-resume` runs the task again, and everything after it (Nextflow 25.10.4 and 26.10.6: run 1
+  stopped, run 2 passes at attempt 3, run 3 re-runs the task and its downstream; with a first-attempt pass in run 2,
+  run 3 caches both). `DENSE_WINDOWS`'s `kept/` files feed every LASTZ task, so ten close rodents re-ran all of LASTZ
+  and chaining at each resume (2026-11-29).
+- **Change.** memory = max(8 GB, 2.5 × the size of its segments files) × attempt; time = (2 h + 0.6 min per GB of
+  segments) × attempt. A query with less than ~3.2 GB of segments keeps 8 GB and 2 h. Resources only.
+- **Verification.**
+  - Over the 9,082 `DENSE_WINDOWS` tasks of the Delta campaigns (hs1, bats, mouse, rat, birds, fish, plants,
+    lungfish; peak RSS against the bytes each read), the first attempt fits 9,077, against 9,028 at 8 GB. The rest
+    are small misses (8.4–22 GB) and the pines (40 GB for 3.6 GB read), which retry as before.
+  - The lungfish's ~325 GB of segments get 813 GB and 5 h 15 min (it passed at 800 GB in 2.2 h).
+  - `--from segments` (test fixture) with `--dense_windows report` and `filter`: the final, cleaned and dense-window
+    outputs are the same as HEAD's.
+
 ### Chain merge spills at half its memory
 
 - **Why.** `CHAINTOOLS_MERGE` (and `CHAINTOOLS_MERGE_FILLED_CHAINS`) passed the whole allocation as `--max-gb`, the
