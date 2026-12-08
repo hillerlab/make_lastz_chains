@@ -1,0 +1,115 @@
+# Parameter & Output Reference
+
+Every parameter below can be set in `params.json` (passed with `-params-file`) or on the command line as `--<name> <value>`. Command-line flags override `params.json`.
+
+---
+
+## Input, Output & Checkpoints
+
+| Parameter | Default | Description |
+|---|---|---|
+| `reference_name` | `null` | Short label for the reference genome (e.g., `hg38`) |
+| `query_name` | `null` | Short label for the query genome (e.g., `mm39`); must differ from `reference_name` |
+| `reference_genome` | `null` | Path to reference FASTA (`.fa`/`.fasta`/`.fna`, optionally `.gz`) or `.2bit` |
+| `query_genome` | `null` | Path to query FASTA or `.2bit` (not used with `--array`) |
+| `array` | `""` | Text file listing one query genome path per line (`--aligner hspz` full runs only) |
+| `outdir` | `./results` | Output directory |
+| `publish_dir_mode` | `copy` | Nextflow publish mode (`copy`, `symlink`, `rellink`, `link`, `copyNoFollow`, `move`) |
+| `use_container` | `true` | `true`: unified pipeline container (`NXF_CONTAINER_IMAGE`); `false`: per-module containers |
+| `save_psl` | `false` | Publish alignment PSL symlinks (`02_*_psl/`, `02_hspz/psl/`, `03_psl/`) |
+| `save_segments` | `false` | Publish `02_hspz/segments/` symlinks (needed to resume with `--from segments`) |
+| `reference_cache_dir` | `""` | Shared `storeDir` directory caching reference-only outputs across runs |
+| `from` | `null` | Checkpoint entry: `segments`, `chain_antirepeat`, `fill_chains`, or `clean_chains` |
+| `segments_path` | `null` | Directory of `*.segments` files (required for `--from segments`) |
+| `axtchain_path` | `null` | Directory of `*.chain` bundle files (required for `--from chain_antirepeat`) |
+| `merged_chain_path` | `null` | Path to `*.all.chain.gz` (required for `--from fill_chains`) |
+| `filled_chain_path` | `null` | Path to `*.filled.all.chain.gz` (required for `--from clean_chains`) |
+| `help` / `version` | `false` | Print usage help or pipeline version and exit |
+
+## Alignment Backend & Scoring
+
+| Parameter | Default | Description |
+|---|---|---|
+| `aligner` | `lastz` | Alignment backend: `lastz` (CPU), `hspz` (GPU), or `kegalign` (GPU) |
+| `hspz_gpus` | `2` | Number of GPUs requested and passed to `hspZ --gpus` (`1` under `-profile zluda`) |
+| `lastz_segments_per_job` | `1` | Number of `.segments` files run per `LASTZ_SEGMENTED` task (`hspz` / `--from segments`) |
+| `kegalign_executor` | `batched` | KegAlign CPU extension mode: `batched` (1 task) or `distributed` (1 task per partition) |
+| `kegalign_mps_workers` | `1` | Concurrent KegAlign workers per GPU via NVIDIA MPS (`1`–`4`; requires `batched`) |
+| `seq1_chunk` / `seq2_chunk` | `175000000` / `50000000` | Reference / query chunk size in bp (`--aligner lastz` only) |
+| `seq1_lap` / `seq2_lap` | `0` / `10000` | Overlap between consecutive chunks in bp (`--aligner lastz` only) |
+| `lastz_k` | `2400` | LASTZ `K` / `--hspthresh` (ungapped anchor threshold) |
+| `lastz_l` | `3000` | LASTZ `L` / `--gappedthresh` (gapped alignment threshold) |
+| `lastz_h` | `2000` | LASTZ `H` / `--inner` (gap-interpolation threshold) |
+| `lastz_y` | `9400` | LASTZ `Y` / `--ydrop` (gapped extension drop-off threshold) |
+| `lastz_q` | `null` | Optional custom substitution score matrix file for `axtChain` |
+| `force_long_2bit` | `false` | Debug flag: force 64-bit v1 `.2bit` (`faToTwoBit -long`) on small genomes |
+
+## Repeat & Satellite Masking
+
+| Parameter | Default | Description |
+|---|---|---|
+| `dust_masking` | `false` | Soft-mask low-complexity tandem repeats (`dustmasker`) into both genomes before alignment |
+| `dust_min_tract` | `100` | Minimum merged DUST tract length (bp) to soft-mask (`0` masks all intervals) |
+| `dense_windows` | `report` | `hspz` shared-satellite scan mode: `report`, `filter`, `fail`, or `off` |
+| `mask_reference_regions_bed` | `""` | BED of reference intervals whose `hspz` anchors are dropped and soft-masked downstream |
+| `window_masking_recovery` | `false` | `--aligner lastz`: recover anchor-overflowed jobs with WindowMasker + 5×5 re-runs |
+
+## Chain Building, Gap Filling, Cleaning & QC
+
+| Parameter | Default | Description |
+|---|---|---|
+| `min_chain_score` | `1000` | Minimum chain score for `axtChain`, gap-fill selection, and final chain filtering |
+| `chain_linear_gap` | `loose` | Linear gap model for `axtChain` and `chainc`: `loose` or `medium` |
+| `bundle_psl_max_bases` | `1000000` | Max total reference bases per `axtChain` bundle (max 1,000 chromosomes per bundle) |
+| `skip_fill_chains` | `false` | Skip the gap-filling stage |
+| `repeat_filler_engine` | `lastz` | Gap-fill engine: `lastz` (CPU RepeatFiller) or `hspz` (GPU `hspZ --paired`, 1 GPU) |
+| `skip_fill_unmask` | `false` | Keep lowercase bases masked during gap filling |
+| `num_fill_jobs` | `1000` | Number of parallel chain chunks (`--repeat_filler_engine lastz`) |
+| `fill_hspz_shards` | `100` | Number of parallel gap shards (`--repeat_filler_engine hspz`) |
+| `fill_gap_min_size_t` / `fill_gap_min_size_q` | `30` / `30` | Minimum reference / query gap size (bp) eligible for filling |
+| `fill_gap_max_size_t` / `fill_gap_max_size_q` | `20000` / `20000` | Maximum reference / query gap size (bp) eligible for filling |
+| `fill_lastz_k` / `fill_lastz_l` | `2000` / `3000` | LASTZ `K` / `L` thresholds used during gap filling |
+| `fill_insert_chain_min_score` | `5000` | Minimum score for a filled mini-chain to be spliced into a gap |
+| `skip_clean_chain` | `false` | Skip `chainc` chain cleaning (final filter and stats still run) |
+| `clean_chain_parameters` | *(see below)* | CLI flags forwarded to `chainc` |
+| `annotation` | `null` | Optional BED/GTF/GFF file for feature coverage QC (`CHAINTOOLS_COVERAGE`) |
+| `annotation_side` | `reference` | Chain side the annotation describes: `reference` or `query` |
+| `annotation_feature` | `cds` | Feature type for coverage QC: `cds`, `exon`, `intron`, or `utr` |
+
+Default `clean_chain_parameters`:
+```text
+--lr-fold-threshold 2.5 --do-pairs --lr-fold-threshold-pairs 10 --max-pair-distance 10000 --max-suspect-score 100000 --min-broken-chain-score 75000
+```
+
+---
+
+## Output Directory Layout
+
+```text
+results/
+├── 00_genome_prep/
+│   ├── <reference>.2bit, <query>.2bit, <name>/<name>.chrom.sizes
+│   ├── dust/                   *.dust.bed                (--dust_masking)
+│   └── window_masking/         *.wmsdust.{bed,2bit}      (--window_masking_recovery, on overflow)
+├── 01_partition/               *_partitions.txt          (--aligner lastz)
+├── 02_lastz_psl/               *.psl                     (--aligner lastz, --save_psl only)
+├── 02_kegalign_psl/            *.psl                     (--aligner kegalign, --save_psl only)
+├── 02_hspz/                                              (--aligner hspz / --from segments)
+│   ├── segments/               *.segments                (--save_segments only)
+│   ├── dense_windows/          *.dense_windows.tsv, *.bed, *.dense.2bit (with filter)
+│   └── psl/                    <chrom>/*.psl.gz          (--save_psl only)
+├── 03_psl/                     *.psl                     (lastz / kegalign, --save_psl only)
+├── 04_axtchain/
+│   ├── bundle.*.chain                                    (checkpoint for --from chain_antirepeat)
+│   └── chain_antirepeat/       *.clean.chain
+├── 05_filled_chains/           *.filled.all.chain.gz     (checkpoint for --from clean_chains)
+├── 06_cleaned_chains/          *.chain, *.removed.bed, *.new_chain_ids.txt
+├── 07_final/
+│   ├── <ref>.<query>.allfilled.chain.gz                  (final alignment chains)
+│   └── stats/
+│       ├── *.stats.txt                                   (always generated)
+│       └── *.coverage.txt                                (when --annotation is set)
+└── pipeline_info/              execution_timeline, execution_report, execution_trace, pipeline_dag
+```
+
+With `--array`, `00_genome_prep/`, `02_hspz/segments/` (containing `segments/<query>/` and `queries.tsv`), `02_hspz/dense_windows/<ref>.dense.2bit`, and `pipeline_info/` stay at the root of `results/`, while every other per-query step directory moves under `results/<query>/`.

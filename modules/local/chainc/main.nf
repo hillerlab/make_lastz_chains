@@ -20,7 +20,7 @@ process CHAINC {
         'ghcr.io/hillerlab/chainc:latest' }"
 
     input:
-    tuple val(meta), path(chain), path(net)
+    tuple val(meta), path(chain, stageAs: 'input/*'), path(net)
     path reference
     path query
     path reference_sizes

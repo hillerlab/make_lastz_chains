@@ -5,8 +5,10 @@ Distributed under the terms of the Apache License, Version 2.0.
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    CHAINTOOLS_SCORE — Remove chains that are primiarily the result of
-    repeats of degenerated DNA. Output is a suffixed .scored.chain file.
+    CHAINTOOLS_SCORE — Recompute chain scores from reference and query sequences
+    (equivalent to UCSC chainScore, linearGap=loose). Streams without buffering;
+    CHAINTOOLS_MERGE_FILLED_CHAINS performs the downstream score-descending sort.
+    Output is a suffixed .scored.chain file.
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -20,14 +22,14 @@ process CHAINTOOLS_SCORE {
         'ghcr.io/alejandrogzi/chaintools:latest' }"
 
     input:
-    path chain
+    tuple val(meta), path(chain)
     path reference
     path query
 
     output:
-    path "*.scored.chain"       , optional: true, emit: chain
-    path "*.scored.chain.gz"    , optional: true, emit: chain_gz
-    path "versions.yml"         , emit: versions
+    tuple val(meta), path("*.scored.chain")       , optional: true, emit: chain
+    tuple val(meta), path("*.scored.chain.gz")    , optional: true, emit: chain_gz
+    path "versions.yml"                           , emit: versions
 
     when:
     task.ext.when == null || task.ext.when
@@ -42,7 +44,6 @@ process CHAINTOOLS_SCORE {
         --reference $reference \\
         --query $query \\
         --threads ${task.cpus} \\
-        --sort-by-score \\
         --out-chain ${prefix}.scored.chain
 
     cat <<-END_VERSIONS > versions.yml

@@ -19,7 +19,7 @@
 
   <span>
     <h1 align="center">
-        <code>make_lastz_chain</code>
+        <code>make_lastz_chains</code>
     </h1>
   </span>
 
@@ -38,7 +38,8 @@
         <br>
         <a href="https://genome.ucsc.edu/goldenPath/help/chain.html">format</a> .
         <a href="http://genomewiki.ucsc.edu/index.php/Chains_Nets">chains</a> .
-        <a href="https://github.com/hillerlab/make_lastz_chains/blob/main/assets/pipeline/make_lastz_chains.mermaid">pipeline</a> 
+        <a href="https://github.com/hillerlab/make_lastz_chains/blob/main/assets/pipeline/make_lastz_chains.mermaid">pipeline</a> .
+        <a href="./assets/docs/README.md">docs</a>
     </samp>
   </p>
 
@@ -63,8 +64,15 @@
 
 ## Usage
 
+> [!TIP]
+> We recommend running the pipeline test suite with:
+> ```bash
+> nextflow run main.nf -profile test,apptainer
+> ```
+> To ensure that the pipeline runs on your system.
+
 > [!NOTE]
-> Requirements: Nextflow ≥ 25.04.6, Docker or Apptainer, Java.
+> Requirements: Nextflow ≥ 25.04.6 < 26, Docker or Apptainer, Java.
 
 ```bash
 git clone https://github.com/hillerlab/make_lastz_chains.git
@@ -92,30 +100,46 @@ nextflow run main.nf -params-file params.json -profile docker \
 
 Command-line parameters override matching values from `params.json`; all other parameters continue to come from the file.
 
-> [!TIP]
-> We recommend running the pipeline test suite with:
-> ```bash
-> nextflow run main.nf -profile test,apptainer
-> ```
-> To ensure that the pipeline runs on your system.
+Many query genomes against one reference (`--aligner hspz` only): list one query genome per line and pass the list with `--array` instead of `--query_genome`/`--query_name`. Without `--array` nothing changes.
 
-Resume runs from checkpoints [chain_antirepeat, fill_chains, clean_chains]:
 ```bash
+# queries.txt — one FASTA or .2bit path per line; '#' and blank lines are skipped
+/data/genomes/mm39.fa
+/data/genomes/rn7.2bit
+
+nextflow run main.nf -params-file params.json -profile docker,gpu --aligner hspz \
+    --reference_name hg38 --reference_genome /data/genomes/hg38.2bit \
+    --array queries.txt --outdir results
+```
+
+- **One GPU stage.** All queries share a single hspZ `--query-list` batch. Each reference bin is built once for the whole list, and every query's segments are byte-identical to its own single run.
+- **One bubble per query.** Each query then runs its own LASTZ extension, chain building, filling and cleaning, and publishes into `results/<query>/`. Its final chain is `results/<query>/07_final/<reference>.<query>.allfilled.chain.gz`.
+- **Naming.** Queries are named after their files, without `.gz` and `.fa`/`.fasta`/`.fna`/`.2bit`, so file names must be unique.
+- **Limits.** Full runs only (no `--from`). The GPU task holds every query in host RAM, and a failing query stops the run. The GPU gain is largest for many small queries; for whole genomes it is under 1%. With `--dense_windows filter`, reference regions found for any triggered query are unioned and soft-masked into the shared reference used downstream for the whole batch.
+
+Resume runs from checkpoints [segments, chain_antirepeat, fill_chains, clean_chains]:
+```bash
+
+# Restart after hspZ GPU seeding but before gapped extension [ 02_hspz/segments ]
+# (the first run needs --save_segments: the segments are not published by default)
+nextflow run main.nf --from segments -profile <PROFILE> -params-file params.json \
+    --segments_path  results/02_hspz/segments
 
 # Restart after alignment but before repeat-cleaning them [ 04_axtchain ]
 nextflow run main.nf -profile <PROFILE> -params-file params.json \
     --from chain_antirepeat \
     --axtchain_path  results/04_axtchain
 
-# Restart after alignment but before filling chains [ 04_axtchain/merged_chains ]
+# Restart after alignment but before filling chains (supply a merged *.all.chain.gz;
+# CHAINTOOLS_MERGE is not published by default — use --from chain_antirepeat for 04_axtchain/)
 nextflow run main.nf -profile <PROFILE> -params-file params.json \
     --from fill_chains \
-    --merged_chain_path  results/04_axtchain/merged_chains/<CHAIN> 
+    --merged_chain_path  /path/to/hg38.mm39.all.chain.gz
 
-# Restart afterf filling chains but before cleaning them [ 05_filled_chains ]
+# Restart after filling chains but before cleaning them [ 05_filled_chains ]
 nextflow run main.nf -profile <PROFILE> -params-file params.json \
     --from clean_chains \
-    --filled_chain_path  results/fill_chains/hg38.mm39.filled.chain.gz 
+    --filled_chain_path  results/05_filled_chains/hg38.mm39.filled.all.chain.gz
 ```
 
 > [!NOTE]
@@ -135,9 +159,12 @@ sbatch --array=1-<N> make_lastz_chains.sh
 
 Each array task spawns one Nextflow head job that submits all compute as child SLURM jobs.
 
-LASTZ, AXT_CHAIN, and REPEAT_FILLER run as SLURM job arrays. Partition routing, array sizes, and resource tiers are documented inline in `nextflow.config` — edit there to match your cluster.
+LASTZ, AXT_CHAIN, REPEAT_FILLER and LASTZ_FILL run as SLURM job arrays. Partition routing, array sizes, and resource tiers are documented inline in `nextflow.config` — edit there to match your cluster.
 
 </details>
+
+> [!TIP]
+> For GPU aligners (`hspz`, `kegalign`), repeat/satellite masking, gap filling, checkpoints, SLURM configuration, and the full parameter reference, see the [documentation](./assets/docs/README.md).
 
 ---
 
@@ -146,16 +173,24 @@ LASTZ, AXT_CHAIN, and REPEAT_FILLER run as SLURM job arrays. Partition routing, 
 ```
 results/
 ├── 00_genome_prep/      reference.2bit, query.2bit, *.chrom.sizes
+├─── • dust/             *.dust.bed         ← --dust_masking
 ├── 01_partition/        *_partitions.txt
-├── 02_lastz_psl/        *.psl 
+├── 02_lastz_psl/        *.psl              ← --aligner lastz, --save_psl only
+├── 02_kegalign_psl/     *.psl              ← --aligner kegalign, --save_psl only
+├── 02_hspz/                                ← --aligner hspz
+├─── • segments/         *.segments         ← checkpoint for --from segments, --save_segments only
+├─── • dense_windows/    *.dense_windows.tsv, regions *.bed  ← --dense_windows, --mask_reference_regions_bed; *.dense.2bit with filter
+├─── • psl/              <chrom>/*.psl.gz   ← --save_psl only
+├── 03_psl/              *.psl              ← per-chr psl files (lastz, kegalign), --save_psl only
 ├── 04_axtchain/         *.chain            ← checkpoint for --from chain_antirepeat
-├─── • chain_antirepeat/ *.chain.gz
-├─── • merged_chains/    *.all.chain.gz     ← checkpoint for --from fill_chains
-├── 05_filled_chains/    *.filled.chain.gz  ← checkpoint for --from clean_chains
+├─── • chain_antirepeat/ *.clean.chain
+├── 05_filled_chains/    *.filled.all.chain.gz  ← checkpoint for --from clean_chains
 ├── 06_cleaned_chains/   *.chain, *.removed.bed
 ├── 07_final/            *.allfilled.chain.gz   ← final output
 └── pipeline_info/    timeline, trace, DAG
 ```
+
+With `--array`, `00_genome_prep/`, `02_hspz/segments/` and `pipeline_info/` stay shared. `02_hspz/segments/` holds one `segments/<query>/` directory per query plus hspZ's `queries.tsv`. Every other step directory moves under `results/<query>/`.
 
 ---
 
@@ -170,8 +205,4 @@ results/
 
 ## Citation
 
-- Kirilenko BM, Munegowda C, Osipova E, Jebb D, Sharma V, Blumer M, Morales A, Ahmed AW, Kontopoulos DG, Hilgers L, Lindblad-Toh K, Karlsson EK, Zoonomia Consortium, Hiller M. [Integrating gene annotation with orthology inference at scale.](https://www.science.org/stoken/author-tokens/ST-1161/full) Science, 380, 2023
-- Osipova E, Hecker N, Hiller M. [RepeatFiller newly identifies megabases of aligning repetitive sequences and improves annotations of conserved non-exonic elements.](https://academic.oup.com/gigascience/article/8/11/giz132/5631861) GigaScience, 8(11), giz132, 2019
-- Suarez H, Langer BE, Ladde P, Hiller M. [chainCleaner improves genome alignment specificity and sensitivity.](https://academic.oup.com/bioinformatics/article/33/11/1596/2929344) Bioinformatics, 33(11), 1596-1603, 2017
-- Kent WJ, Baertsch R, Hinrichs A, Miller W, Haussler D. [Evolution's cauldron: Duplication, deletion, and rearrangement in the mouse and human genomes.](https://www.pnas.org/doi/10.1073/pnas.1932072100) PNAS, 100(20):11484-9, 2003
-- Mu NT, Dizon W, Otero G, Battelle T. [Optimizing Nextflow-based Software on Shared HPC Resources: A Case Study with make_lastz_chains.](https://doi.org/10.5281/zenodo.17118383) US Research Software Engineering Conference (USRSE'25), Philadelphia, PA, 2025
+- Gonzales-Irribarren A, Mu NT, Kirilenko BM, Hiller M. *make_lastz_chains: A portable solution to generate genome alignment chains using LASTZ*. In preparation.

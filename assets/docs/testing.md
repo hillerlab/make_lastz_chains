@@ -1,0 +1,73 @@
+# Testing & Verification
+
+The repository includes bundled synthetic genomes (`assets/tests/test_data/`), a hand-crafted chain-cleaning fixture (`assets/tests/fixture/cba/`), and automated comparison scripts under `assets/tests/ci/`.
+
+## 1. Bundled Smoke Tests (CPU only)
+
+```bash
+# Full CPU lastz pipeline using per-module granular containers
+nextflow run main.nf -profile test,docker
+
+# FROM_SEGMENTS checkpoint test using bundled hspZ segments
+nextflow run main.nf -profile test_segments,docker
+
+# Fast dry-run without running real alignments (-stub-run)
+nextflow run main.nf -profile test,docker -stub-run
+```
+
+Replace `docker` with `apptainer` or `singularity` as needed.
+
+## 2. Golden Comparison Suite (`compare.sh`)
+
+Runs the full `e2e` pipeline and the `cba` chain-cleaning checkpoint (`--from clean_chains`) and diffs the decompressed final chain, cleaned intermediate chain, and removed-suspect BED byte-for-byte against committed baselines in `assets/tests/golden/`. Also verifies `hspZ` / `LASTZ_SEGMENTED` scoring flag wiring.
+
+```bash
+bash assets/tests/ci/compare.sh
+```
+
+- Logs and diffs are written to `assets/tests/work/diff_report/`.
+- Override the pipeline image if testing a local build: `NXF_CONTAINER_IMAGE=ghcr.io/hillerlab/make_lastz_chains:<tag> bash assets/tests/ci/compare.sh`.
+- Regenerate goldens **only** after an intentional, approved output change: `bash assets/tests/ci/make_golden.sh`.
+
+## 3. Python Script Self-Checks (No Containers / No GPU)
+
+Verify the KegAlign command-rewriting, distributed-partition, and MPS worker scripts directly:
+
+```bash
+python3 bin/run_keg_lastz.py --self-check
+python3 bin/rewrite_keg_commands.py --self-check
+python3 bin/run_kegalign_mps_pair.py --self-check
+```
+
+## 4. GPU & Engine Comparison Tests
+
+### All Alignment Backends (`compare_aligners.sh`)
+
+Runs `lastz`, `kegalign` (`batched` and `distributed`), and `hspz` on the bundled fixture. Asserts exact alignment (PSL) & chain identity between `batched` and `distributed`, and aligned-base agreement within `TOLERANCE` (default `0.20`) across backends. Skips cleanly (exit 0) if no NVIDIA GPU is present.
+
+```bash
+bash assets/tests/ci/compare_aligners.sh
+```
+
+### Multi-Query `--array` Check (`compare_array.sh`)
+
+Runs one `--array` batch over two queries and diffs every query's segments, cleaned chain, removed BED, and final chain byte-for-byte against standalone single-query runs:
+
+```bash
+# NVIDIA GPU
+bash assets/tests/ci/compare_array.sh
+
+# AMD GPU via ZLUDA
+PROFILE=docker,zluda bash assets/tests/ci/compare_array.sh
+```
+
+### Gap-Fill Engine Check (`compare_fill.sh`)
+
+Compares `--repeat_filler_engine hspz` against CPU `REPEAT_FILLER` on any merged chain (`*.all.chain.gz`):
+1. **Exact wiring check (`REAL=0`, works on CPU only):** Swaps in a CPU stand-in (`hspz_paired_standin.sh`) that feeds `lastz`'s own anchors into the `hspz` fill engine and verifies byte-for-byte agreement (allowing only equal-score mini-chain ties).
+2. **Real GPU tolerance check (`REAL=1`):** Verifies added bases match within `FILL_TOLERANCE` (default `0.05`).
+
+```bash
+CHAIN=/path/to/merged.all.chain.gz REF=/path/to/ref.2bit QRY=/path/to/qry.2bit \
+    REAL=0 PROFILE=docker bash assets/tests/ci/compare_fill.sh
+```

@@ -12,7 +12,6 @@ Output (stdout): one partition string per line, e.g.:
 """
 
 import argparse
-import os
 import sys
 from collections import defaultdict
 
@@ -31,7 +30,10 @@ def read_chrom_sizes(path: str) -> dict[str, int]:
     sizes = {}
     with open(path) as f:
         for line in f:
-            parts = line.rstrip().split("\t")
+            line = line.rstrip()
+            if not line:
+                continue
+            parts = line.split("\t")
             sizes[parts[0]] = int(parts[1])
     return sizes
 
@@ -47,6 +49,13 @@ def create_partition(
     Sequences below chunk_size * 0.45 are grouped into bulk LASTZ jobs instead of being
     excluded entirely.
     """
+    if chunk_size <= 0:
+        raise ValueError(f"chunk_size must be positive (got {chunk_size})")
+    if overlap < 0 or overlap >= chunk_size:
+        raise ValueError(
+            f"overlap must satisfy 0 <= overlap < chunk_size (got overlap={overlap}, chunk_size={chunk_size})"
+        )
+
     partition_list = []
     little_scaffolds = []
     scaffold_size_threshold = chunk_size * 0.45
@@ -59,6 +68,8 @@ def create_partition(
         while start < size:
             end = min(start + chunk_size, size)
             partition_list.append((chrom, start, end))
+            if end == size:
+                break
             start += chunk_size - overlap
     return partition_list, little_scaffolds
 
