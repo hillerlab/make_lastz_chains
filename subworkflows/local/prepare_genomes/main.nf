@@ -39,18 +39,20 @@ workflow PREPARE_GENOMES {
 
     // One item per genome. Names become Strings: they key per-query channels
     // downstream, where an Integer name (--query_name 1) would never match.
+    // Resolve paths here so relative CLI paths work for CHROMSIZE as well as FA_TO_TWO_BIT.
     ch_genomes = Channel
         .fromList( [ [ genome_name ].flatten()*.toString(), [ genome_path ].flatten() ].transpose() )
+        .map { n, p -> [ n, file(p, checkIfExists: true) ] }
         .branch { _n, p ->
-            twobit: p.toString().endsWith('.2bit')   // already .2bit — staged directly
-            fasta:  true                              // FASTA → .2bit
+            twobit: p.name.endsWith('.2bit')   // already .2bit — staged directly
+            fasta:  true                       // FASTA → .2bit
         }
 
     // Generate chrom.sizes format agnostic
     CHROMSIZE ( ch_genomes.twobit.mix( ch_genomes.fasta ) )
 
-    FA_TO_TWO_BIT ( ch_genomes.fasta.map { n, p -> [ n, file(p) ] } )
-    twobit_ch = ch_genomes.twobit.map { n, p -> [ n, file(p) ] }.mix( FA_TO_TWO_BIT.out.twobit )
+    FA_TO_TWO_BIT ( ch_genomes.fasta )
+    twobit_ch = ch_genomes.twobit.mix( FA_TO_TWO_BIT.out.twobit )
 
     ch_versions = ch_versions.mix(FA_TO_TWO_BIT.out.versions)
 

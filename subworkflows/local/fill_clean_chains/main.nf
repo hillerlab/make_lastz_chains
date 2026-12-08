@@ -135,19 +135,21 @@ workflow FILL_CLEAN_CHAINS {
             params.chain_linear_gap
         )
 
-        CHAINTOOLS_FILTER_CLEANED_CHAINS (
-            CHAINC.out.chain,
-            params.min_chain_score,
-        )
-
-        ch_final = CHAINTOOLS_FILTER_CLEANED_CHAINS.out.chain_gz
-
+        ch_chain_for_final = CHAINC.out.chain
         ch_versions = ch_versions.mix(CHAINC.out.versions)
-        ch_versions = ch_versions.mix(CHAINTOOLS_FILTER_CLEANED_CHAINS.out.versions)
     } else {
-        // Not cleaning: the filled (or merged) chain is the final chain.
-        ch_final = ch_chain_for_clean
+        // Not cleaning: still filter and publish to 07_final so the final chain
+        // exists even when both fill and clean are skipped.
+        ch_chain_for_final = ch_chain_for_clean
     }
+
+    CHAINTOOLS_FILTER_CLEANED_CHAINS (
+        ch_chain_for_final,
+        params.min_chain_score,
+    )
+
+    ch_final = CHAINTOOLS_FILTER_CLEANED_CHAINS.out.chain_gz
+    ch_versions = ch_versions.mix(CHAINTOOLS_FILTER_CLEANED_CHAINS.out.versions)
 
     emit:
     final_chain = ch_final

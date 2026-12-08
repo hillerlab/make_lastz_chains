@@ -48,10 +48,10 @@ if (params.help) {
         -entry FROM_SEGMENTS      Start from hspZ *.segments  (skips GPU stage)
 
         Required extra params for FROM_FILL_CHAINS (--from fill_chains):
-            --merged_chain           PATH  Path to *.all.chain.gz
+            --merged_chain_path      PATH  Path to *.all.chain.gz
 
         Required extra params for FROM_CLEAN_CHAINS (--from clean_chains):
-            --filled_chain           PATH  Path to *.filled.chain.gz
+            --filled_chain_path      PATH  Path to *.filled.chain.gz
 
         Required extra params for FROM_SEGMENTS (--from segments):
             --segments_path          PATH  Path to directory with *.segments
@@ -113,6 +113,11 @@ if (params.help) {
 
     Use --help to show this message.
     """.stripIndent()
+    System.exit(0)
+}
+
+if (params.version) {
+    log.info "make_lastz_chains v${workflow.manifest.version}"
     System.exit(0)
 }
 
@@ -226,12 +231,12 @@ def validateArray() {
 // every gap through hspZ --paired). hspz is GPU-only for the same reason the
 // GPU aligners are: a silent CPU fallback would hide a misconfigured runtime.
 // Any --aligner works with either engine.
-def validateFillEngine() {
+def validateFillEngine(boolean requireFill = true) {
     def errors = []
     if (!(['lastz', 'hspz'].contains(params.repeat_filler_engine))) {
         errors << "  --repeat_filler_engine must be 'lastz' or 'hspz' (got '${params.repeat_filler_engine}')"
     }
-    else if (params.repeat_filler_engine == 'hspz' && !params.skip_fill_chains
+    else if (requireFill && params.repeat_filler_engine == 'hspz' && !params.skip_fill_chains
              && params.from != 'clean_chains'
              && !(['gpu', 'zluda'].intersect(workflow.profile.tokenize(',')))) {
         errors << "  --repeat_filler_engine hspz requires the gpu or zluda profile (e.g. -profile docker,gpu or docker,zluda)."
@@ -258,6 +263,9 @@ def validateFullRun() {
     } else {
         if (!params.query_name)   errors << "  --query_name is required"
         if (!params.query_genome) errors << "  --query_genome is required"
+        if (params.reference_name && params.query_name && params.reference_name.toString() == params.query_name.toString()) {
+            errors << "  --reference_name and --query_name must be distinct (got '${params.reference_name}'; for self-alignments use e.g. '${params.reference_name}' and '${params.reference_name}_q')"
+        }
     }
     if (!(['loose', 'medium'].contains(params.chain_linear_gap)))
         errors << "  --chain_linear_gap must be 'loose' or 'medium'"
@@ -271,14 +279,17 @@ def validateFullRun() {
     }
 }
 
-def validateAliasBase() {
+def validateAliasBase(boolean requireFill = true) {
     // Shared required params for all entry alias workflows
-    def errors = validateFillEngine()
+    def errors = validateFillEngine(requireFill)
     if (params.array)                  errors << "  --array runs the full pipeline only (drop --from)"
     if (!params.reference_name)        errors << "  --reference_name is required"
-    if (!params.query_name)         errors << "  --query_name is required"
-    if (!params.reference_genome)      errors << "  --reference_twobit is required (path to reference .2bit)"
-    if (!params.query_genome)       errors << "  --query_twobit is required (path to query .2bit)"
+    if (!params.query_name)            errors << "  --query_name is required"
+    if (params.reference_name && params.query_name && params.reference_name.toString() == params.query_name.toString()) {
+        errors << "  --reference_name and --query_name must be distinct (got '${params.reference_name}'; for self-alignments use e.g. '${params.reference_name}' and '${params.reference_name}_q')"
+    }
+    if (!params.reference_genome)      errors << "  --reference_genome is required (path to reference FASTA or .2bit)"
+    if (!params.query_genome)          errors << "  --query_genome is required (path to query FASTA or .2bit)"
     if (!(['loose', 'medium'].contains(params.chain_linear_gap)))
         errors << "  --chain_linear_gap must be 'loose' or 'medium'"
     if (params.annotation && !(['reference', 'query'].contains(params.annotation_side)))
@@ -290,7 +301,7 @@ def validateAliasBase() {
 
 def validateFromChainAntirepeat() {
     def errors = validateAliasBase()
-    if (!params.axtchain_path) errors << "  --axtchain_path is required (path to *.chain)"
+    if (!params.axtchain_path) errors << "  --axtchain_path is required (path to dir with *.chain)"
     if (errors) {
         log.error "Parameter validation failed:\n${errors.join('\n')}"
         System.exit(1)
@@ -309,7 +320,7 @@ def validateFromSegments() {
 
 def validateFromFillChains() {
     def errors = validateAliasBase()
-    if (!params.merged_chain_path) errors << "  --merged_chain is required (path to *.all.chain.gz)"
+    if (!params.merged_chain_path) errors << "  --merged_chain_path is required (path to *.all.chain.gz)"
     if (errors) {
         log.error "Parameter validation failed:\n${errors.join('\n')}"
         System.exit(1)
@@ -317,8 +328,8 @@ def validateFromFillChains() {
 }
 
 def validateFromCleanChains() {
-    def errors = validateAliasBase()
-    if (!params.filled_chain_path) errors << "  --filled_chain is required (path to *.filled.chain.gz)"
+    def errors = validateAliasBase(false)
+    if (!params.filled_chain_path) errors << "  --filled_chain_path is required (path to *.filled.chain.gz)"
     if (errors) {
         log.error "Parameter validation failed:\n${errors.join('\n')}"
         System.exit(1)
@@ -348,10 +359,13 @@ workflow MAKE_LASTZ_CHAINS {
         // ── Checkpoint: start from pre-generated hspZ .segments ──────────────
         log.info "Resuming from ${params.from} checkpoint — starting at LASTZ_SEGMENTED (CPU-only)"
         FROM_SEGMENTS()
-    } else {
+    } else if (!params.from) {
         // ── Default: full pipeline ─────────────────────────────────────────────────
         log.info "Starting full pipeline — skipping checkpoints"
         FULL_RUN()
+    } else {
+        log.error "Invalid --from value '${params.from}'. Must be one of: segments, chain_antirepeat, fill_chains, clean_chains (or null for a full run)."
+        System.exit(1)
     }
 }
 
@@ -434,9 +448,8 @@ workflow FROM_CHAIN_ANTIREPEAT {
 
       Reference : ${params.reference_name}
       Query  : ${params.query_name}
-      Input  : ${params.merged_chain_path}
+      Input  : ${params.axtchain_path}
       Outdir : ${params.outdir}
-      Antirepeat : ${params.skip_antirepeat ? 'SKIPPED' : 'enabled'}
       Fill   : ${params.skip_fill_chains ? 'SKIPPED' : 'enabled'}
       Clean  : ${params.skip_clean_chain ? 'SKIPPED' : 'enabled'}
       Profile: ${workflow.profile}
@@ -497,7 +510,7 @@ workflow FROM_CHAIN_ANTIREPEAT {
     if (params.annotation) {
         CHAINTOOLS_COVERAGE(
             FILL_CLEAN_CHAINS.out.final_chain,
-            Channel.fromPath(params.annotation, checkIfExists: true),
+            Channel.fromPath(params.annotation, checkIfExists: true).first(),
             params.annotation_side,
             params.annotation_feature
         )
@@ -607,7 +620,7 @@ workflow FROM_SEGMENTS {
     if (params.annotation) {
         CHAINTOOLS_COVERAGE(
             FILL_CLEAN_CHAINS.out.final_chain,
-            Channel.fromPath(params.annotation, checkIfExists: true),
+            Channel.fromPath(params.annotation, checkIfExists: true).first(),
             params.annotation_side,
             params.annotation_feature
         )
@@ -629,7 +642,6 @@ workflow FROM_FILL_CHAINS {
       Query  : ${params.query_name}
       Input  : ${params.merged_chain_path}
       Outdir : ${params.outdir}
-      Antirepeat : ${params.skip_antirepeat ? 'SKIPPED' : 'enabled'}
       Fill   : ${params.skip_fill_chains ? 'SKIPPED' : 'enabled'}
       Clean  : ${params.skip_clean_chain ? 'SKIPPED' : 'enabled'}
       Profile: ${workflow.profile}
@@ -672,7 +684,7 @@ workflow FROM_FILL_CHAINS {
     if (params.annotation) {
         CHAINTOOLS_COVERAGE(
             FILL_CLEAN_CHAINS.out.final_chain,
-            Channel.fromPath(params.annotation, checkIfExists: true),
+            Channel.fromPath(params.annotation, checkIfExists: true).first(),
             params.annotation_side,
             params.annotation_feature
         )
@@ -743,7 +755,7 @@ workflow FROM_CLEAN_CHAINS {
     if (params.annotation) {
         CHAINTOOLS_COVERAGE(
             CHAINTOOLS_FILTER_CLEANED_CHAINS.out.chain_gz,
-            Channel.fromPath(params.annotation, checkIfExists: true),
+            Channel.fromPath(params.annotation, checkIfExists: true).first(),
             params.annotation_side,
             params.annotation_feature
         )

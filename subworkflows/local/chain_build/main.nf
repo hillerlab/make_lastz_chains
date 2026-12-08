@@ -33,7 +33,7 @@ include { PSLTOOLS_SPLIT } from '../../../modules/local/psltools/split/main'
  * chromosome order, and a chromosome's own files are sorted by name so the
  * AXT_CHAIN hash (and -resume) does not depend on task completion order.
  */
-def pslBundles(meta, chroms, files, chrom_sizes, long max_bases) {
+def pslBundles(meta, chroms, files, chrom_sizes, long max_bases, boolean stub_run = false) {
     def by_chrom = [:]
     [ chroms, files ].transpose().each { c, f -> by_chrom.get(c, []) << f }
 
@@ -60,6 +60,9 @@ def pslBundles(meta, chroms, files, chrom_sizes, long max_bases) {
         }
     }
     if (current) bundles << current
+    if (!bundles && stub_run && by_chrom) {
+        return [ [ meta, 'bundle.0', by_chrom.values().flatten().sort(false) { it.name } ] ]
+    }
 
     return bundles.withIndex().collect { cs, i ->
         [ meta, "bundle.${i}".toString(), cs.collectMany { c -> by_chrom[c].sort(false) { it.name } } ]
@@ -93,7 +96,7 @@ workflow CHAIN_BUILD {
         .groupTuple()
         .combine( reference_chrom_sizes )
         .flatMap { meta, chroms, files, sizes ->
-            pslBundles(meta, chroms, files, sizes, params.bundle_psl_max_bases as long)
+            pslBundles(meta, chroms, files, sizes, params.bundle_psl_max_bases as long, workflow.stubRun)
         }
         .map { meta, bundle, files -> [ meta.query, meta, bundle, files ] }
         .combine( query_genomes, by: 0 )
@@ -103,13 +106,14 @@ workflow CHAIN_BUILD {
         }
 
     // ── Run axtChain on each bundle in parallel ─────────────────────────────
+    def ch_score_matrix = params.lastz_q ? file(params.lastz_q, checkIfExists: true) : []
     AXT_CHAIN (
         ch_bundles.bundle,
         reference_twobit,
         ch_bundles.twobit,
         params.min_chain_score,
         params.chain_linear_gap,
-        params.lastz_q ?: ''
+        ch_score_matrix
     )
 
     // ── Run anti repeat on each chain ─────────────────────────────────────────

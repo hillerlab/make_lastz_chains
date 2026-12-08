@@ -137,6 +137,41 @@
                     "description": "Also publish the alignment PSL (02_lastz_psl/, 02_kegalign_psl/, 02_hspz/psl/, 03_psl/) as symlinks into the work directory. Nothing in the pipeline reads them back, and on close species they can reach hundreds of GB.",
                     "fa_icon": "fas fa-save"
                 },
+                "use_container": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Use the unified pipeline container image (ghcr.io/hillerlab/make_lastz_chains:latest, overridable via NXF_CONTAINER_IMAGE) instead of per-module granular images."
+                },
+                "from": {
+                    "type": ["string", "null"],
+                    "default": null,
+                    "enum": ["segments", "chain_antirepeat", "fill_chains", "clean_chains", null],
+                    "description": "Checkpoint entry point to resume from instead of a full run."
+                },
+                "segments_path": {
+                    "type": ["string", "null"],
+                    "default": null,
+                    "format": "directory-path",
+                    "description": "Directory of pre-generated hspZ *.segments files (required with --from segments)."
+                },
+                "axtchain_path": {
+                    "type": ["string", "null"],
+                    "default": null,
+                    "format": "directory-path",
+                    "description": "Directory of axtChain *.chain bundle outputs (required with --from chain_antirepeat)."
+                },
+                "merged_chain_path": {
+                    "type": ["string", "null"],
+                    "default": null,
+                    "format": "file-path",
+                    "description": "Path to merged *.all.chain.gz file (required with --from fill_chains)."
+                },
+                "filled_chain_path": {
+                    "type": ["string", "null"],
+                    "default": null,
+                    "format": "file-path",
+                    "description": "Path to filled *.filled.all.chain.gz file (required with --from clean_chains)."
+                },
                 "force_long_2bit": {
                     "type": "boolean",
                     "default": false,

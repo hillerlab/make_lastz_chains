@@ -114,7 +114,7 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner hspz
 - **One GPU stage.** All queries share a single hspZ `--query-list` batch. Each reference bin is built once for the whole list, and every query's segments are byte-identical to its own single run.
 - **One bubble per query.** Each query then runs its own LASTZ extension, chain building, filling and cleaning, and publishes into `results/<query>/`. Its final chain is `results/<query>/07_final/<reference>.<query>.allfilled.chain.gz`.
 - **Naming.** Queries are named after their files, without `.gz` and `.fa`/`.fasta`/`.fna`/`.2bit`, so file names must be unique.
-- **Limits.** Full runs only (no `--from`). The GPU task holds every query in host RAM, and a failing query stops the run. The GPU gain is largest for many small queries; for whole genomes it is under 1%.
+- **Limits.** Full runs only (no `--from`). The GPU task holds every query in host RAM, and a failing query stops the run. The GPU gain is largest for many small queries; for whole genomes it is under 1%. With `--dense_windows filter`, reference regions found for any triggered query are unioned and soft-masked into the shared reference used downstream for the whole batch.
 
 Resume runs from checkpoints [segments, chain_antirepeat, fill_chains, clean_chains]:
 ```bash
@@ -129,15 +129,16 @@ nextflow run main.nf -profile <PROFILE> -params-file params.json \
     --from chain_antirepeat \
     --axtchain_path  results/04_axtchain
 
-# Restart after alignment but before filling chains [ 04_axtchain/merged_chains ]
+# Restart after alignment but before filling chains (supply a merged *.all.chain.gz;
+# CHAINTOOLS_MERGE is not published by default — use --from chain_antirepeat for 04_axtchain/)
 nextflow run main.nf -profile <PROFILE> -params-file params.json \
     --from fill_chains \
-    --merged_chain_path  results/04_axtchain/merged_chains/<CHAIN> 
+    --merged_chain_path  /path/to/hg38.mm39.all.chain.gz
 
-# Restart afterf filling chains but before cleaning them [ 05_filled_chains ]
+# Restart after filling chains but before cleaning them [ 05_filled_chains ]
 nextflow run main.nf -profile <PROFILE> -params-file params.json \
     --from clean_chains \
-    --filled_chain_path  results/fill_chains/hg38.mm39.filled.chain.gz 
+    --filled_chain_path  results/05_filled_chains/hg38.mm39.filled.all.chain.gz
 ```
 
 > [!NOTE]
@@ -496,9 +497,8 @@ results/
 ├─── • psl/              <chrom>/*.psl.gz   ← --save_psl only
 ├── 03_psl/              *.psl              ← per-chr psl files (lastz, kegalign), --save_psl only
 ├── 04_axtchain/         *.chain            ← checkpoint for --from chain_antirepeat
-├─── • chain_antirepeat/ *.chain.gz
-├─── • merged_chains/    *.all.chain.gz     ← checkpoint for --from fill_chains
-├── 05_filled_chains/    *.filled.chain.gz  ← checkpoint for --from clean_chains
+├─── • chain_antirepeat/ *.clean.chain
+├── 05_filled_chains/    *.filled.all.chain.gz  ← checkpoint for --from clean_chains
 ├── 06_cleaned_chains/   *.chain, *.removed.bed
 ├── 07_final/            *.allfilled.chain.gz   ← final output
 └── pipeline_info/    timeline, trace, DAG
