@@ -1,4 +1,51 @@
-# `make_lastz_chains` Documentation
+<p align="center">
+<p align="center">
+  <picture>
+    <source
+      media="(prefers-color-scheme: dark)"
+      srcset="../figures/hillerlab-dark.png"
+    >
+    <source
+      media="(prefers-color-scheme: light)"
+      srcset="../figures/hillerlab-light.png"
+    >
+    <img
+      width="200"
+      alt="Hiller Lab"
+      src="../figures/hillerlab-light.png"
+    >
+  </picture>
+</p>
+
+  <span>
+    <h1 align="center">
+        make_lastz_chains
+    </h1>
+  </span>
+
+  <p align="center">
+    <a href="https://github.com/hillerlab/make_lastz_chains" reference="_blank">
+      <img alt="GitHub License" src="https://img.shields.io/github/license/hillerlab/make_lastz_chains?color=blue">
+    </a>
+  </p>
+
+  <p align="center">
+    <samp>
+        <span> portable solution for generating pairwise genome alignment chains  </span>
+        <br>
+        <span> The Hiller Lab at the Senckenberg Research Institute </span>
+        <br>
+        <br>
+        <a href="https://genome.ucsc.edu/goldenPath/help/chain.html">format</a> .
+        <a href="http://genomewiki.ucsc.edu/index.php/Chains_Nets">chains</a> .
+        <a href="https://github.com/hillerlab/make_lastz_chains/blob/main./pipeline/make_lastz_chains.mermaid">pipeline</a> .
+        <a href="./assets/docs/README.md">docs</a>
+    </samp>
+  </p>
+
+</p>
+
+---
 
 `make_lastz_chains` compares two genome assemblies — a **reference** and a **query** — and produces pairwise alignment **chains** (`.allfilled.chain.gz`), plus summary statistics and optional annotation coverage.
 
