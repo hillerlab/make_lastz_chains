@@ -13,6 +13,9 @@ Distributed under the terms of the Apache License, Version 2.0.
     2. REPEAT_FILLER          — fill gaps in each part in parallel
     3. CHAINTOOLS_MERGE       — merge filled parts
        (--repeat_filler_engine hspz replaces 1-3 with FILL_CHAINS_HSPZ)
+       --dense_fill: DENSE_FILL aligns the top-level chain gaps over the
+       regions of --dense_fill_regions_bed and splices them in, then
+       DENSE_FILL_SCORE rescores and DENSE_FILL_MERGE sorts by score
     4. CHAINC                — remove suspicious chains
     5. CHAINTOOLS_FILTER      — apply minimum score filter → final.chain.gz
 
@@ -30,6 +33,9 @@ include { CHAINTOOLS_SPLIT  } from '../../../modules/local/chaintools/split/main
 include { CHAINTOOLS_SCORE  } from '../../../modules/local/chaintools/score/main'
 include { CHAINTOOLS_MERGE as CHAINTOOLS_MERGE_FILLED_CHAINS } from '../../../modules/local/chaintools/merge/main'
 include { CHAINTOOLS_FILTER as CHAINTOOLS_FILTER_CLEANED_CHAINS } from '../../../modules/local/chaintools/filter/main'
+include { DENSE_FILL        } from '../../../modules/local/dense_fill/main'
+include { CHAINTOOLS_SCORE as DENSE_FILL_SCORE } from '../../../modules/local/chaintools/score/main'
+include { CHAINTOOLS_MERGE as DENSE_FILL_MERGE } from '../../../modules/local/chaintools/merge/main'
 
 workflow FILL_CLEAN_CHAINS {
     take:
@@ -113,6 +119,57 @@ workflow FILL_CLEAN_CHAINS {
         ch_versions = ch_versions.mix(CHAINTOOLS_SCORE.out.versions)
     } else {
         ch_chain_for_clean = merged_chain
+    }
+
+    // ── Dense fill (opt-in, --dense_fill) ───────────────────────────────────
+    // The gaps top-level chains leave over the regions (tandem arrays without
+    // anchors): aligned, spliced in, rescored and sorted by score, which chainc
+    // needs. Off: no process here, the chain goes to CHAINC as before.
+    if (params.dense_fill) {
+        ch_dense = ch_chain_for_clean
+            .map { meta, chain -> [ meta.query, meta, chain ] }
+            .combine( query_genomes, by: 0 )
+            .multiMap { _q, meta, chain, twobit, _sizes ->
+                chain:  [ meta, chain ]
+                twobit: twobit
+            }
+
+        DENSE_FILL (
+            ch_dense.chain,
+            reference_twobit,
+            ch_dense.twobit,
+            file(params.dense_fill_regions_bed, checkIfExists: true),
+            params.dense_fill_gap_max,
+            params.dense_fill_gap_ratio,
+            params.dense_fill_min_score,
+            params.dense_fill_min_density,
+            params.dense_fill_lastz_args,
+            params.chain_linear_gap,
+            params.dense_fill_timeout,
+        )
+
+        ch_dense_score = DENSE_FILL.out.chain
+            .map { meta, chain -> [ meta.query, meta, chain ] }
+            .combine( query_genomes, by: 0 )
+            .multiMap { _q, meta, chain, twobit, _sizes ->
+                chain:  [ meta, chain ]
+                twobit: twobit
+            }
+
+        DENSE_FILL_SCORE (
+            ch_dense_score.chain,
+            reference_twobit,
+            ch_dense_score.twobit
+        )
+
+        DENSE_FILL_MERGE (
+            DENSE_FILL_SCORE.out.chain
+        )
+
+        ch_chain_for_clean = DENSE_FILL_MERGE.out.chain_gz
+        ch_versions = ch_versions.mix(DENSE_FILL.out.versions)
+        ch_versions = ch_versions.mix(DENSE_FILL_SCORE.out.versions)
+        ch_versions = ch_versions.mix(DENSE_FILL_MERGE.out.versions)
     }
 
     // ── Clean chains (optional) ─────────────────────────────────────────────

@@ -96,6 +96,9 @@ if (params.help) {
         --min_chain_score     INT     Minimum chain score [default: 1000]
         --chain_linear_gap    STR     linearGap model: loose|medium [default: loose]
         --skip_fill_chains            Skip the fill-chains step
+        --dense_fill                  After the fill, align the top-level chain gaps over the
+                                      reference regions of --dense_fill_regions_bed (BED; e.g.
+                                      tandem arrays) and splice them in [default: off]
         --skip_clean_chain            Skip the chain-cleaning step
         --annotation          PATH    BED/GTF/GFF annotation for chain coverage QC (optional, skipped when unset)
 
@@ -241,6 +244,29 @@ def validateFillEngine(boolean requireFill = true) {
              && !(['gpu', 'zluda'].intersect(workflow.profile.tokenize(',')))) {
         errors << "  --repeat_filler_engine hspz requires the gpu or zluda profile (e.g. -profile docker,gpu or docker,zluda)."
     }
+    errors.addAll(validateDenseFill())
+    return errors
+}
+
+// --dense_fill: the top-level chain gaps over the regions of --dense_fill_regions_bed.
+def validateDenseFill() {
+    def errors = []
+    if (!params.dense_fill) return errors
+    if (!params.dense_fill_regions_bed) {
+        errors << "  --dense_fill needs --dense_fill_regions_bed (a BED of reference regions, e.g. the tandem arrays)"
+    } else if (!file(params.dense_fill_regions_bed.toString()).exists()) {
+        errors << "  --dense_fill_regions_bed not found: ${params.dense_fill_regions_bed}"
+    }
+    if (!(params.dense_fill_gap_max.toString().isInteger() && (params.dense_fill_gap_max as long) >= 30))
+        errors << "  --dense_fill_gap_max must be an integer >= 30 (got '${params.dense_fill_gap_max}')"
+    if (!(params.dense_fill_gap_ratio.toString().isNumber() && (params.dense_fill_gap_ratio as double) >= 1))
+        errors << "  --dense_fill_gap_ratio must be a number >= 1 (got '${params.dense_fill_gap_ratio}')"
+    if (!(params.dense_fill_min_score.toString().isInteger() && (params.dense_fill_min_score as long) >= 0))
+        errors << "  --dense_fill_min_score must be an integer >= 0 (got '${params.dense_fill_min_score}')"
+    if (!(params.dense_fill_min_density.toString().isNumber() && (params.dense_fill_min_density as double) >= 0))
+        errors << "  --dense_fill_min_density must be a number >= 0 (score per aligned base; got '${params.dense_fill_min_density}')"
+    if (!(params.dense_fill_timeout.toString().isInteger() && (params.dense_fill_timeout as long) >= 0))
+        errors << "  --dense_fill_timeout must be an integer >= 0 (seconds per gap; got '${params.dense_fill_timeout}')"
     return errors
 }
 

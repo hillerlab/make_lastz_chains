@@ -402,6 +402,52 @@
                     "default": 3000,
                     "description": "LASTZ L parameter used during gap filling."
                 },
+                "dense_fill": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "After the fill, align the gaps that top-level chains leave over the reference regions of --dense_fill_regions_bed (tandem arrays masked before hspZ or dropped by --dense_windows filter have no anchors, and the fill stops at 20 kb gaps) and splice the best alignment into each gap. A region is claimed by the highest-scoring chain spanning it; only that chain's gaps are aligned. Off by default: the pipeline is unchanged."
+                },
+                "dense_fill_regions_bed": {
+                    "type": "string",
+                    "format": "file-path",
+                    "default": "",
+                    "description": "--dense_fill: BED of reference regions whose top-level chain gaps are aligned, e.g. the reference's tandem arrays (not its DUST tracts: the fill already recovers those)."
+                },
+                "dense_fill_gap_max": {
+                    "type": "integer",
+                    "default": 2000000,
+                    "minimum": 30,
+                    "description": "--dense_fill: largest gap side (bp) that is aligned. One lastz --chain on a 1.33 Mb x 1.62 Mb array gap took 4.5 min and 0.46 GB."
+                },
+                "dense_fill_gap_ratio": {
+                    "type": "number",
+                    "default": 5,
+                    "minimum": 1,
+                    "description": "--dense_fill: a gap is aligned only if its longer side is at most this many times its shorter side."
+                },
+                "dense_fill_min_score": {
+                    "type": "integer",
+                    "default": 5000,
+                    "minimum": 0,
+                    "description": "--dense_fill: minimum score of a gap's best alignment (mini chain) to be spliced in."
+                },
+                "dense_fill_min_density": {
+                    "type": "number",
+                    "default": 0,
+                    "minimum": 0,
+                    "description": "--dense_fill: minimum score per aligned base of a gap's best alignment to be spliced in (0: no floor)."
+                },
+                "dense_fill_lastz_args": {
+                    "type": "string",
+                    "default": "--chain --hspthresh=3000 --gappedthresh=3000 --inner=2000 --ydrop=9400",
+                    "description": "--dense_fill: lastz options for each gap (--strand=plus --format=axt are added). --chain extends only the best chain of seed hits: one collinear path through an array, not every shifted copy."
+                },
+                "dense_fill_timeout": {
+                    "type": "integer",
+                    "default": 0,
+                    "minimum": 0,
+                    "description": "--dense_fill: seconds one gap's lastz may run before the gap is skipped and reported (0: no limit). A safety net: whether a gap reaches it depends on the node's load."
+                },
                 "fill_memory": {
                     "type": "integer",
                     "default": 16,

@@ -46,6 +46,25 @@
 
 ---
 
+# 4.1.0
+
+Added `--dense_fill` (opt-in): tandem arrays that get no anchors are aligned inside the gaps of the top-level chain that spans them, and the alignments are spliced into the final chain.
+
+### Dense fill
+
+- `--dense_fill --dense_fill_regions_bed BED` adds `DENSE_FILL` (`modules/local/dense_fill/`, `bin/dense_fill.py`) after the fill and before CHAINC. Each region of the BED is claimed by the highest-scoring chain whose reference span overlaps it. That chain's gaps over the region are aligned one by one: lastz `--chain` on the gap's own two records, unmasked and in the chain's frame, then axtChain. The best mini chain is spliced in with the regular fill's splice. `DENSE_FILL_SCORE` rescores, `DENSE_FILL_MERGE` sorts by score, and CHAINC cleans as usual.
+- Parameters: `dense_fill_gap_max` (2,000,000), `dense_fill_gap_ratio` (5), `dense_fill_min_score` (5000), `dense_fill_min_density` (0, no floor), `dense_fill_lastz_args` (`--chain --hspthresh=3000 --gappedthresh=3000 --inner=2000 --ydrop=9400`) and `dense_fill_timeout` (0, no limit). All are checked at startup.
+- Outputs: `05_filled_chains/dense_fill/*.dense_fill.tsv`, with one line per region (claiming chain; gap selected, capped or absent) and one per aligned gap (lastz seconds, score, aligned bases, inserted or not), and the dense-filled chain `*.dense_filled.all.chain.gz`.
+- Off by default. Without `--dense_fill` none of these steps exist. The e2e goldens and the `test_segments` and `test_hspz` final chains are identical to 4.0.0.
+- Validated on HLmyoMyot9A (131 arrays, 6.42 Mb) against HLmyoDau2 and HLmolMol2:
+  - top-level aligned bp inside the arrays in the final chain rose from 1.69 to 2.74 Mb and from 255 to 364 kb;
+  - before cleaning, only the claiming chains changed (10 and 14);
+  - CHAINC split 0.7% and 25% of the inserted alignment back out as chain-breaking.
+- The largest gap sets the cost: a 1.98 Mb × 1.87 Mb gap took 39 min of lastz on a zen5 node. `DENSE_FILL` uses 4 CPUs and 12 GB, and holds only the gaps over the regions.
+- Test: `assets/tests/ci/compare_dense_fill.sh` cuts a gap into the top chain of the e2e golden. It asserts that the dense fill aligns inside the region and the plain run does not, that only that chain differs, and that two dense runs are identical.
+
+---
+
 # 4.0.0
 
 Added two GPU alignment backends — [KegAlign](https://github.com/hillerlab/kegalign) (CUDA seeding + HSP filtering) with two CPU gapped-extension executors, and hspZ 0.0.1 (GPU seeding, CPU gapped extension) — and fixed the PSL-splitting path that broke at whole-genome scale.
