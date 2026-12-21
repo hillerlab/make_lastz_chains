@@ -1,3 +1,11 @@
+> [!IMPORTANT]
+> - **If you use the current pipeline of the data provided in our public repositories, do not forget to cite:** [A Gonzales-Irribarren, N T Mu, B Kirilenko, PF Stadler, M Hiller. Rapid and robust pairwise genome alignment with high sensitivity. bioRxiv 2026.12.12.773488; doi: https://doi.org/10.64898/2026.12.12.773488] (https://www.biorxiv.org/content/10.64898/2026.12.12.773488v1)
+
+> [!TIP]
+> - **Visit our public WGA databses for**: [latest T2T genomes](https://genome.senckenberg.de/download/T2TAlignmentChains/) covering more than 7k alignments for mammals, aves, turtles and fishes!
+
+---
+
 <p align="center">
 <p align="center">
   <picture>
@@ -54,6 +62,7 @@
 ---
 
 > [!IMPORTANT]
+> - **GPU aligner**: Since v4.0.0 we added [hspZ](https://github.com/hillerlab/hspZ), our new seed-and-filter GPU backend that can process human-mouse in 5 minutes! We highly recommend using `aligner=hspz` if any GPU is available.
 > - **Softmask both genomes** (lowercase, do NOT hardmask). RepeatModeler 2 per genome is recommended; add WindowMasker if you see runaway LASTZ runtimes. We also provide a soft-masking solution in [softmask](https://github.com/hillerlab/softmask).
 > - **Scaffold names**: no spaces; avoid dots (rename `NC_00000.1` → `NC_00000`)
 > - Inputs accepted: `.fasta` or `.2bit`.
@@ -202,7 +211,3 @@ With `--array`, `00_genome_prep/`, `02_hspz/segments/` and `pipeline_info/` stay
 | `nextflow.config` | Compute resources, profiles, container, SLURM — rarely |
 
 ---
-
-## Citation
-
-- Gonzales-Irribarren A, Mu NT, Kirilenko BM, Hiller M. *make_lastz_chains: A portable solution to generate genome alignment chains using LASTZ*. In preparation.
