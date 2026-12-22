@@ -69,6 +69,10 @@ Added `--force_array_masking` (opt-in): satellite arrays are masked in both geno
 - The largest gap sets the cost: a 1.98 Mb × 1.87 Mb gap took 39 min of lastz on a zen5 node. `DENSE_FILL` uses 4 CPUs and 12 GB, and holds only the gaps over the regions.
 - Test: `assets/tests/ci/compare_dense_fill.sh` cuts a gap into the top chain of the e2e golden. It asserts that the dense fill aligns inside the region and the plain run does not, that only that chain differs, that two dense runs are identical, and that a query region over the same gap gives the same chain.
 
+### hspZ on one GPU by default
+
+- `--hspz_gpus` now defaults to 1 (it was 2). The output is the same for any count; seeding takes longer than on 2 GPUs. `--hspz_gpus 2` restores the old request. A default run started before this change repeats hspZ on `-resume` unless `--hspz_gpus 2` is given.
+
 ### Nextflow 26
 
 - The pipeline runs on Nextflow 26, whose parser no longer accepts conditional blocks in the config, loops and `switch` in workflows, or statements beside a script's declarations. The minimum version stays 25.04.6.
@@ -76,7 +80,6 @@ Added `--force_array_masking` (opt-in): satellite arrays are masked in both geno
 - True/false parameters given on the command line are converted explicitly (`--skip_fill_chains false`). Only `true`, `y` and `1` count as true.
 - `-entry FROM_...` is gone from the help: Nextflow 26 rejects it. Use `--from segments`, `chain_antirepeat`, `fill_chains` or `clean_chains`.
 - With several profiles, put the container engine first (`-profile docker,gpu`): Nextflow 26 applies them in the order given.
-- On a machine or job with one GPU, pass `--hspz_gpus 1`: with the default of 2, Nextflow 26.10 stops (`Task requirement exceeds available accelerators`).
 - Tested on 25.04, 25.10, 26.04 and 26.10; hspZ and KegAlign on an A100 with 25.10.4 and 26.10.6.
 - `-resume` keeps finished work after this update, but not from Nextflow 25 to 26: finish a run on the version it started with.
 

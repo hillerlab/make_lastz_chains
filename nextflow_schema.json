@@ -271,7 +271,7 @@
                 },
                 "hspz_gpus": {
                     "type": "integer",
-                    "default": 2,
+                    "default": 1,
                     "minimum": 1,
                     "description": "GPUs for hspZ's seeding step (HSPZ, --aligner hspz). It is passed as hspZ --gpus and is also the task's accelerator request, so a SLURM job asks for that many GPUs. The output does not depend on it. With fewer devices than this visible, hspZ time-slices them, which gives no speed-up. The hspz fill engine's HSPZ_FILL always uses one GPU (hspZ --paired is single-GPU). The zluda profile sets 1. Ignored unless --aligner is hspz."
                 }

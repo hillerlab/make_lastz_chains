@@ -45,7 +45,7 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner hspz
 
 Key options:
 
-- `--hspz_gpus` (default `2`): number of GPUs requested and passed to `hspZ --gpus`. Output is identical for any count. Set `--hspz_gpus 1` on a single-GPU machine (the `zluda` profile sets `1` automatically).
+- `--hspz_gpus` (default `1`): number of GPUs requested and passed to `hspZ --gpus`. Output is identical for any count; raise it to seed faster on a node with several GPUs.
 - `--lastz_segments_per_job` (default `1`): how many `.segments` files each CPU `LASTZ_SEGMENTED` job processes sequentially. On SLURM, a mammal pair generates ~7,000 short segments files; setting `--lastz_segments_per_job 20` cuts scheduler job count by 20× while producing identical PSL and chains.
 - `--save_segments` (default `false`): publish `02_hspz/segments/` (required only if you plan to resume later with `--from segments`).
 - `--array FILE`: align a list of query genomes in one shared GPU batch (see [Getting Started](getting-started.md#running-many-queries-against-one-reference)).
@@ -124,4 +124,4 @@ nextflow run main.nf -params-file params.json -profile docker,zluda --aligner hs
 nextflow run main.nf -params-file params.json -profile docker,gpu,zluda --aligner kegalign
 ```
 
-The `zluda` profile automatically sets `--hspz_gpus 1` and clamps workstation resource limits (`--zluda_cpus 16`, `--zluda_memory 60.GB`).
+The `zluda` profile clamps workstation resource limits (`--zluda_cpus 16`, `--zluda_memory 60.GB`).

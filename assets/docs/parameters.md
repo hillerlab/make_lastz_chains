@@ -31,7 +31,7 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 | Parameter | Default | Description |
 |---|---|---|
 | `aligner` | `lastz` | Alignment backend: `lastz` (CPU), `hspz` (GPU), or `kegalign` (GPU) |
-| `hspz_gpus` | `2` | Number of GPUs requested and passed to `hspZ --gpus` (`1` under `-profile zluda`) |
+| `hspz_gpus` | `1` | Number of GPUs requested and passed to `hspZ --gpus` |
 | `lastz_segments_per_job` | `1` | Number of `.segments` files run per `LASTZ_SEGMENTED` task (`hspz` / `--from segments`) |
 | `kegalign_executor` | `batched` | KegAlign CPU extension mode: `batched` (1 task) or `distributed` (1 task per partition) |
 | `kegalign_mps_workers` | `1` | Concurrent KegAlign workers per GPU via NVIDIA MPS (`1`–`4`; requires `batched`) |

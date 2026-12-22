@@ -17,7 +17,7 @@ Distributed under the terms of the Apache License, Version 2.0.
     output stays byte-identical to its standalone run. Job directories are
     renamed after their query, so segments/<query>/*.segments keys downstream.
 
-    --gpus comes from --hspz_gpus (default 2), which also sets the task's
+    --gpus comes from --hspz_gpus (default 1), which also sets the task's
     accelerator request; keep --gpus out of ext.args (hspZ rejects it twice).
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */

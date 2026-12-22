@@ -85,7 +85,7 @@ def showHelp() {
                                       GPU via NVIDIA MPS, 1-4 [default: 1 = no MPS]
                                       > 1 needs --kegalign_executor batched and 12-16 GiB
                                       VRAM per worker
-        --hspz_gpus           INT     GPUs for hspZ seeding (--aligner hspz) [default: 2]
+        --hspz_gpus           INT     GPUs for hspZ seeding (--aligner hspz) [default: 1]
                                       Also the task's GPU request; the hspz fill engine
                                       always uses 1. The zluda profile sets 1.
         --seq1_chunk          INT     reference chunk size in bp [default: 175000000]
