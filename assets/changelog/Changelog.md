@@ -67,9 +67,12 @@ Added `--force_array_masking` (opt-in): satellite arrays are masked in both geno
   - before cleaning, only the claiming chains changed (10 and 14);
   - CHAINC split 0.7% and 25% of the inserted alignment back out as chain-breaking.
 - The largest gap sets the cost: a 1.98 Mb × 1.87 Mb gap took 39 min of lastz on a zen5 node. `DENSE_FILL` uses 4 CPUs and 16 GB, and holds only the gaps over the regions.
-- Patching published hs1 chains (`--from fill_chains`), top-level aligned bp inside the hs1 arrays after cleaning:
-  - with an earlier 2 Mb gap limit: chimp 7.42 → 11.35 Mb, gorilla 2.19 → 5.21 Mb;
-  - with the current settings: Chinese hamster 0.803 → 0.838 Mb (17 min). Only 12% of what was inserted there lies inside arrays, so the patch pays off for close species, not for distant ones.
+- Patching finished hs1 chains (`--from fill_chains`), top-level aligned bp inside the hs1 arrays before and after:
+  - apes, 19 pairs: chimp HLpanTro7 7.42 → 26.18 Mb, bonobo HLpanPan4 2.78 → 26.68 Mb, gorilla HLgorGor7 2.19 → 23.18 Mb, orangutan HLponAbe4 0.73 → 9.49 Mb, gibbons and siamangs +0.2 to +2.7 Mb. A fragmented gorilla assembly (HLgorBer1) gained nothing;
+  - other primates, 162 pairs: 48 gained 0.1 to 1.1 Mb, all of them monkeys; the median gain of the other 114 is 0.01 Mb;
+  - 9 non-primates: at most +0.035 Mb (Chinese hamster), so the patch pays off for close species only;
+  - outside the arrays, no pair lost more than 5.1 kb of coverage, apart from losses of up to 31 kb in assemblies named `*_hap*`, which come from their first real cleaning.
+  - Most pairs took 5 to 20 minutes; single gaps of 0.7 × 1.4 Mb to 4.3 × 5.9 Mb took over 3 h of lastz.
 - Test: `assets/tests/ci/compare_dense_fill.sh` cuts a gap into the top chain of the e2e golden. It asserts that the dense fill aligns inside the region and the plain run does not, that only that chain differs, that two dense runs are identical, and that a query region over the same gap gives the same chain.
 
 ### Cleaning of assemblies named `*_hap*`
