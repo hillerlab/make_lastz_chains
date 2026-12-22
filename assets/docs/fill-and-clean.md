@@ -59,8 +59,8 @@ Arrays masked before seeding or dropped by `DENSE_WINDOWS` get no anchors. So no
 The regions are the arrays `DENSE_WINDOWS` found for that query, on both genomes, plus the `--mask_reference_regions_bed` intervals of 10 kb or more (shorter ones are mostly DUST tracts, which extension and the regular fill already recover). A query with no such region skips the step.
 
 1. **Claim.** Chains are taken in header-score order. A region goes to the first chain whose span overlaps it, on the region's own genome, which approximates the net's top level. Only that chain's gaps over the region are aligned; lower-level (paralogous) chains are left alone. A gap over regions of both genomes is aligned once.
-2. **Caps.** Both sides of a gap must be at least 30 bp and at most 2 Mb, and the longer side at most 5 times the shorter. The caps are fixed, so a run is reproducible.
-3. **Align.** One lastz per gap, on the gap's own two records: unmasked, in the chain's frame, with `--chain --hspthresh=3000 --gappedthresh=3000 --inner=2000 --ydrop=9400`, then axtChain. `--chain` extends only the best chain of seed hits, giving one collinear path through an array instead of every shifted copy.
+2. **Size.** Both sides of a gap must be at least 30 bp and at most 10 Mb. Larger gaps are mostly ordinary sequence: on hs1 × chimp, 98% of the 18.4 Mb inserted into gaps up to 10 Mb lay inside arrays, against 20% of the 0.4 Mb inserted into larger ones.
+3. **Align.** One lastz per gap, on the gap's own two records: unmasked, in the chain's frame, with `--chain --hspthresh=3000 --gappedthresh=3000 --inner=2000 --ydrop=9400`, then axtChain. `--chain` extends only the best chain of seed hits, giving one collinear path through an array instead of every shifted copy. A gap with a side over 2 Mb, or one side more than 5 times the other, is seeded with exact 50 bp matches instead (`--exact=50 --step=10 --allocate:traceback=1900M` in place of `--hspthresh=3000`), and so is a gap whose normal lastz fails. That takes minutes instead of hours but aligns less of a diverged array.
 4. **Splice.** The best mini chain of a gap goes in if it scores at least 5000; the regular fill's splice code does it.
 
 Then `DENSE_FILL_SCORE` rescores, `DENSE_FILL_MERGE` sorts by score (chainCleaner needs that order), and CHAINC runs as usual. Without `--force_array_masking`, none of these steps exist and the pipeline is unchanged. The values above are `bin/dense_fill.py`'s defaults; `ext.args` on `DENSE_FILL` in `nextflow.config` can override them.
@@ -89,11 +89,11 @@ Measured on HLmyoMyot9A against a close bat (HLmyoDau2) and a distant one (HLmol
 - Most of the inserted alignment lies outside the regions: the whole gap is aligned, flanks included.
 - Before cleaning, only the claiming chains change (10 and 14); every other chain is identical, blocks and score.
 - CHAINC treats the inserted blocks like any others: a piece that breaks a strong lower chain is split off into a chain of its own (130 and 135 suspects, all inside filled gaps). On the distant pair that removes a quarter of the insert, which is the guard against array-to-array alignments that are not orthologous.
-- The largest gap sets the cost, because lastz time grows with both gap sides: the 1.98 Mb × 1.87 Mb gap over a SUPER_4 array took 39 min on a zen5 node and 51 min on zen3 (1.85 Mb aligned); all other gaps of that run took 26 min together, so the default 4 CPUs finish them well before it. The 2 Mb cap bounds it. Memory: under 1 GB for the step itself, 4.5 GB for lastz on that gap, 6.4 GB in all with 4 gaps at a time.
+- The largest gap sets the cost, because lastz time grows with both gap sides: the 1.98 Mb × 1.87 Mb gap over a SUPER_4 array took 39 min on a zen5 node and 51 min on zen3 (1.85 Mb aligned); all other gaps of that run took 26 min together, so the default 4 CPUs finish them well before it. Memory: under 1 GB for the step itself, 4.5 GB for lastz on that gap, 6.4 GB in all with 4 gaps at a time.
 
 The report `05_filled_chains/dense_fill/*.dense_fill.tsv` has one line per region and one per aligned gap:
 - **Per region:** its genome, the claiming chain, and whether a gap was selected, capped or absent.
-- **Per gap:** coordinates, lastz seconds, the best score, aligned bases, and whether it was inserted.
+- **Per gap:** coordinates, lastz seconds, the best score, aligned bases, whether it was inserted, and the seeds used (`normal` or `exact`).
 
 The dense-filled chain itself is published beside the report.
 

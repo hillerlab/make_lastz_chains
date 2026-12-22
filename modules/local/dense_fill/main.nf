@@ -12,7 +12,7 @@ Distributed under the terms of the Apache License, Version 2.0.
     anchors, so no alignment there reaches the final chain, and the regular fill
     stops at 20 kb gaps. Each region is claimed by the highest-scoring chain whose
     span overlaps it, on the region's own genome; that chain's gaps over the
-    region, within fixed size caps, are aligned one by one (lastz on the gap's own two records, unmasked,
+    region are aligned one by one (lastz on the gap's own two records, unmasked,
     then axtChain) and the best mini chain is spliced in as the regular fill does.
     Lower-level chains over the same region are not touched.
 
@@ -46,7 +46,7 @@ process DENSE_FILL {
     script:
     def args   = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"
-    // Gap caps, minimum score and lastz options are dense_fill.py's defaults; ext.args can override them.
+    // Gap sizes, minimum score and lastz options are dense_fill.py's defaults; ext.args can override them.
     def regions = (reference_regions ? "--regions ${reference_regions} " : '') +
         (query_regions ? "--query-regions ${query_regions} " : '') +
         (known_regions ? "--known-regions ${known_regions}" : '')

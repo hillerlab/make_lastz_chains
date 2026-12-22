@@ -55,7 +55,7 @@ Added `--force_array_masking` (opt-in): satellite arrays are masked in both geno
 - `--force_array_masking` (default `false`):
   - `DENSE_WINDOWS` drops the anchors of the arrays it finds and both genomes are soft-masked there, as with `--dense_windows filter`.
   - `--mask_reference_regions_bed` is soft-masked into the reference before seeding (without the switch it still only drops anchors after it).
-  - `DENSE_FILL` (`modules/local/dense_fill/`, `bin/dense_fill.py`) runs after the fill and before CHAINC. Each region, of either genome, is claimed by the highest-scoring chain spanning it. That chain's gaps over the region (30 bp to 2 Mb per side) are aligned one by one: lastz `--chain` on the gap's own two records, unmasked, then axtChain. The best mini chain is spliced in with the regular fill's splice. `DENSE_FILL_SCORE` rescores and `DENSE_FILL_MERGE` sorts by score.
+  - `DENSE_FILL` (`modules/local/dense_fill/`, `bin/dense_fill.py`) runs after the fill and before CHAINC. Each region, of either genome, is claimed by the highest-scoring chain spanning it. That chain's gaps over the region (30 bp to 10 Mb per side) are aligned one by one: lastz `--chain` on the gap's own two records, unmasked, then axtChain. Gaps over 2 Mb or with sides more than 5-fold apart, and gaps whose lastz fails, are seeded with exact 50 bp matches. The best mini chain is spliced in with the regular fill's splice. `DENSE_FILL_SCORE` rescores and `DENSE_FILL_MERGE` sorts by score.
 - `--array_min_anchors` (default `100000`): the one threshold of `DENSE_WINDOWS`, also for `report`, `filter` and `fail`. The region windows use the same number to start and a tenth of it to grow.
 - Works with `--array` (each query with its own regions), and with `--from segments`, `chain_antirepeat` and `fill_chains`; the last one patches a finished chain.
 - Outputs: `05_filled_chains/dense_fill/*.dense_fill.tsv`, with one line per region (genome; claiming chain; gap selected, capped or absent) and one per aligned gap (lastz seconds, score, aligned bases, inserted or not), and the dense-filled chain `*.dense_filled.all.chain.gz`.
@@ -66,8 +66,15 @@ Added `--force_array_masking` (opt-in): satellite arrays are masked in both geno
   - top-level aligned bp inside the arrays in the final chain rose from 1.69 to 2.74 Mb and from 255 to 364 kb;
   - before cleaning, only the claiming chains changed (10 and 14);
   - CHAINC split 0.7% and 25% of the inserted alignment back out as chain-breaking.
-- The largest gap sets the cost: a 1.98 Mb × 1.87 Mb gap took 39 min of lastz on a zen5 node. `DENSE_FILL` uses 4 CPUs and 12 GB, and holds only the gaps over the regions.
+- The largest gap sets the cost: a 1.98 Mb × 1.87 Mb gap took 39 min of lastz on a zen5 node. `DENSE_FILL` uses 4 CPUs and 16 GB, and holds only the gaps over the regions.
+- Patching published hs1 chains (`--from fill_chains`), top-level aligned bp inside the hs1 arrays after cleaning:
+  - with an earlier 2 Mb gap limit: chimp 7.42 → 11.35 Mb, gorilla 2.19 → 5.21 Mb;
+  - with the current settings: Chinese hamster 0.803 → 0.838 Mb (17 min). Only 12% of what was inserted there lies inside arrays, so the patch pays off for close species, not for distant ones.
 - Test: `assets/tests/ci/compare_dense_fill.sh` cuts a gap into the top chain of the e2e golden. It asserts that the dense fill aligns inside the region and the plain run does not, that only that chain differs, that two dense runs are identical, and that a query region over the same gap gives the same chain.
+
+### Cleaning of assemblies named `*_hap*`
+
+- chainNet's rule leaves query sequences named `*_hap*` or `*_alt*` out of the net, so an assembly whose chromosomes are all named like `chr1_hap1` was never cleaned. When such names hold more than half of the query's bases, CHAINC now passes `--include-haplotypes` (chainc 0.0.4 or later; an older one logs a warning and cleans as before). Other assemblies, hg38 and mm10 included, are unchanged.
 
 ### hspZ on one GPU by default
 

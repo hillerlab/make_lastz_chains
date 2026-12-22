@@ -42,7 +42,22 @@ process CHAINC {
     def net_arg = net ? "--net $net" : ''
     def ref_sizes = reference_sizes ? "--reference-sizes $reference_sizes" : ''
     def qry_sizes = query_sizes ? "--query-sizes $query_sizes" : ''
+    // chainNet, and so chainc, leaves query sequences named *_hap* or *_alt* out of
+    // the net: right for a haplotype scaffold beside its primary chromosome. In an
+    // assembly named like chr1_hap1 throughout, no chain would ever be cleaned, so
+    // chainc >= 0.0.4 nets them too when they hold most of the query's bases.
+    def haplotypes = query_sizes ? """
+    haplotypes=
+    if awk '{ t += \$2; if (\$1 ~ /_hap|_alt/) h += \$2 } END { exit !(2 * h > t) }' $query_sizes; then
+        if [[ "\$(chainc --help)" == *--include-haplotypes* ]]; then
+            haplotypes=--include-haplotypes
+        else
+            echo "WARNING: most query sequences are named *_hap* or *_alt*: this chainc cannot clean their chains (needs >= 0.0.4)" >&2
+        fi
+    fi
+    """ : 'haplotypes='
     """
+    $haplotypes
     chainc \\
         --chains $chain \\
         $net_arg \\
@@ -55,6 +70,7 @@ process CHAINC {
         $ref_sizes \\
         $qry_sizes \\
         --threads $task.cpus \\
+        \$haplotypes \\
         $args
 
     cat <<-END_VERSIONS > versions.yml

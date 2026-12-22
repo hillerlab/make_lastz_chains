@@ -17,11 +17,14 @@ spans it (HLmyoMyot9A arrays: 3.3-5.0 Mb of 6.42 Mb per pair). This step aligns 
      minus-strand chains are mirrored). That approximates the net's top level without chainNet. Only that chain's
      gaps over the region are candidates, so lower-level (paralogous) chains are never filled. A gap over regions of
      both genomes is aligned once.
-  2. Caps (fixed, so a run is reproducible): both sides of a gap at least --gap-min and at most --gap-max bp, the
-     longer side at most --gap-ratio times the shorter.
+  2. Size: both sides of a gap at least --gap-min and at most --gap-max bp (larger gaps are mostly
+     ordinary sequence: on hs1 x chimp 80% of what aligned there fell outside the arrays). A gap with a side over --large-gap bp,
+     or one side more than --large-ratio times the other, is a large gap.
   3. Align: one lastz per gap on the gap's own two records (unmasked, in the chain's frame, as fill_gaps.py writes
      them), with --lastz-args (default --chain: one collinear path through an array, not every shifted copy), then
-     axtChain. --timeout is only a safety net: a gap that reaches it is skipped and reported.
+     axtChain. A large gap, and one whose lastz fails (an array can overflow its 4 GB table of seed hits), is seeded
+     with exact 50-bp matches instead (--large-lastz-args): minutes instead of hours, but less of a diverged array
+     aligns. --timeout is only a safety net: a gap that reaches it is skipped and reported.
   4. Splice: the best mini chain of a gap, if its score is at least --min-score and its score per aligned base at
      least --min-density, goes into the gap through fill_gaps.py splice (the regular fill's arithmetic).
 
@@ -146,6 +149,11 @@ def scan(chain_path, t_regions, q_regions):
     return chains, sides
 
 
+def is_large(g, a):
+    dt, dq = g[2] - g[1], g[4] - g[3]
+    return max(dt, dq) > a.large_gap or max(dt, dq) > a.large_ratio * min(dt, dq)
+
+
 def claim(chains, sides, a):
     """Region claims and selected gaps. Returns (per-region rows, selected gaps in file order)."""
     owner = {}
@@ -155,7 +163,7 @@ def claim(chains, sides, a):
         new = [k for k in over(sides, h, int(h[5]), int(h[6]), int(h[10]), int(h[11])) if k not in owner]
         for k in new:
             owner[k] = (h[12], score, line_no)
-            rows[k] = {"gaps": 0, "selected": 0, "too_small": 0, "too_large": 0, "ratio": 0}
+            rows[k] = {"gaps": 0, "selected": 0, "too_small": 0, "too_large": 0, "large": 0}
         if not new:
             continue
         for g in gaps:
@@ -163,18 +171,13 @@ def claim(chains, sides, a):
             if not mine:
                 continue
             dt, dq = g[2] - g[1], g[4] - g[3]
-            if min(dt, dq) < a.gap_min:
-                why = "too_small"
-            elif max(dt, dq) > a.gap_max:
-                why = "too_large"
-            elif max(dt, dq) > a.gap_ratio * max(1, min(dt, dq)):
-                why = "ratio"
-            else:
-                why = "selected"
+            why = "too_small" if min(dt, dq) < a.gap_min else "too_large" if max(dt, dq) > a.gap_max else "selected"
+            if why == "selected":
                 selected[g[0]] = (g, h)
             for k in mine:
                 rows[k]["gaps"] += 1
                 rows[k][why] += 1
+                rows[k]["large"] += why == "selected" and is_large(g, a)
     table = []
     for side, (regions, _) in zip(("reference", "query"), sides):
         for c in sorted(regions):
@@ -186,7 +189,7 @@ def claim(chains, sides, a):
                 x = rows[k]
                 state = "gap_selected" if x["selected"] else ("no_gap" if not x["gaps"] else "gaps_capped")
                 table.append((side, c, s, e, owner[k][0], owner[k][1], state, x["gaps"], x["selected"],
-                              x["too_small"], x["too_large"], x["ratio"]))
+                              x["too_small"], x["too_large"], x["large"]))
     return table, [selected[k] for k in sorted(selected)]
 
 
@@ -197,8 +200,19 @@ def complain(gid, tool, r):
 
 
 def align(job):
-    """lastz + axtChain on one gap's two records; returns its report fields."""
-    gid, d, lastz_args, linear_gap, timeout = job
+    """One gap: its own lastz options, or the large-gap ones if lastz fails with those. Returns its report fields."""
+    gid, d, tries, linear_gap, timeout = job
+    secs = 0
+    for seeds, lastz_args in tries:
+        r = align_once(gid, d, lastz_args, linear_gap, timeout)
+        secs += r[2]
+        if r[1] != "lastz_failed":
+            break
+    return r[:2] + (round(secs, 1),) + r[3:] + (seeds,)
+
+
+def align_once(gid, d, lastz_args, linear_gap, timeout):
+    """lastz + axtChain on one gap's two records."""
     t, q = os.path.join(d, gid + ".t.fa"), os.path.join(d, gid + ".q.fa")
     axt, mini = os.path.join(d, gid + ".axt"), os.path.join(d, gid + ".chain")
     t0 = time.time()
@@ -263,7 +277,9 @@ def run(a):
     del t_seqs, q_seqs
     # Largest gaps first (lastz time grows with t_len x q_len), so the longest one does not start last.
     order = sorted(gaps, key=lambda x: (-(x[1][2] - x[1][1]) * (x[1][4] - x[1][3]), x[0]))
-    jobs = [(gid, d, a.lastz_args.split(), a.linear_gap, a.timeout or None) for gid, _, _ in order]
+    normal, exact = ("normal", a.lastz_args.split()), ("exact", a.large_lastz_args.split())
+    jobs = [(gid, d, [exact] if is_large(g, a) else [normal, exact], a.linear_gap, a.timeout or None)
+            for gid, g, _ in order]
     if a.workers > 1 and len(jobs) > 1:
         with multiprocessing.get_context("fork").Pool(min(a.workers, len(jobs))) as pool:
             results = pool.map(align, jobs, chunksize=1)
@@ -272,7 +288,7 @@ def run(a):
     results.sort(key=lambda r: r[0])
     keep = []
     rep = {}
-    for gid, state, secs, score, aligned, mini in results:
+    for gid, state, secs, score, aligned, mini, seeds in results:
         density = score / aligned if aligned else 0.0
         if state == "aligned":
             if score < a.min_score:
@@ -282,22 +298,22 @@ def run(a):
             else:
                 state = "inserted"
                 keep.append(mini)
-        rep[gid] = (state, secs, score, aligned, density)
+        rep[gid] = (state, secs, score, aligned, density, seeds)
     # fill_gaps splice: the best (first) mini chain of a kept gap replaces its gap, nothing else changes.
     fill_gaps.splice(argparse.Namespace(chain=a.chain, gaps=os.path.join(d, "gaps.tsv"), min_score=a.min_score,
                                         out=a.out, mini=keep))
     with open(a.report, "w") as out:
         out.write("# regions: one line per region, those of the reference first\n")
-        out.write("#region\tgenome\tchrom\tstart\tend\tchain_id\tchain_score\tstate\tgaps\tselected\ttoo_small\ttoo_large\tratio\n")
+        out.write("#region\tgenome\tchrom\tstart\tend\tchain_id\tchain_score\tstate\tgaps\tselected\ttoo_small\ttoo_large\tlarge\n")
         for row in table:
             out.write("region\t" + "\t".join(str(x) for x in row) + "\n")
         out.write("#gap\tgap_id\tchain_id\tt_chrom\tt_start\tt_end\tq_chrom\tq_start\tq_end\tstrand\tstate\tlastz_s\t"
-                  "score\taligned_bp\tscore_per_bp\n")
+                  "score\taligned_bp\tscore_per_bp\tseeds\n")
         for gid, g, h in gaps:
-            st, secs, score, aligned, density = rep[gid]
+            st, secs, score, aligned, density, seeds = rep[gid]
             qs, qe = forward(h, g[3], g[4])
-            out.write("gap\t%s\t%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%s\t%s\t%d\t%d\t%.2f\n" % (
-                gid, h[12], h[2], g[1], g[2], h[7], qs, qe, h[9], st, secs, score, aligned, density))
+            out.write("gap\t%s\t%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%s\t%s\t%d\t%d\t%.2f\t%s\n" % (
+                gid, h[12], h[2], g[1], g[2], h[7], qs, qe, h[9], st, secs, score, aligned, density, seeds))
     states = {}
     for st, *_ in rep.values():
         states[st] = states.get(st, 0) + 1
@@ -307,7 +323,7 @@ def run(a):
 
 
 def self_check():
-    """Claim and caps on a hand-made chain file (one lower chain over the same region, one gap too large)."""
+    """Claim and caps on a hand-made chain file (one lower chain over the same region, one gap too small)."""
     import tempfile
     d = tempfile.mkdtemp()
     chain = os.path.join(d, "c.chain")
@@ -316,12 +332,14 @@ def self_check():
         fh.write("chain 9000 chrA 10000 + 0 3000 chrQ 5000 + 0 3100 1\n100 0 0\n900 500 700\n500 400 300\n600\n\n")
         # line 6: chain 2 (score 5000) over the same region: must not be filled
         fh.write("chain 5000 chrA 10000 + 900 2900 chrQ 5000 - 0 2000 2\n200 800 800\n1000\n\n")
-        # line 10: chain 3 (score 8000) over region 2, gap 6000-9000 too large for --gap-max 2000
+        # line 10: chain 3 (score 8000) over region 2, gap 6000-9000 with nothing on the query side: too small
         fh.write("chain 8000 chrA 10000 + 5000 9500 chrQ 5000 + 3000 4500 3\n1000 3000 0\n500\n\n")
     bed = os.path.join(d, "r.bed")
     with open(bed, "w") as fh:
         fh.write("chrA\t1200\t1300\nchrA\t2100\t2200\nchrA\t7000\t7100\nchrB\t1\t5\n")
-    a = argparse.Namespace(gap_min=30, gap_max=2000, gap_ratio=5)
+    a = argparse.Namespace(gap_min=30, gap_max=10000, large_gap=2000, large_ratio=5)
+    sizes = ((2000, 400), (2000, 399), (2001, 2000), (30, 30))
+    assert [is_large((0, 0, t, 0, q), a) for t, q in sizes] == [False, True, True, False]
     regions = read_regions([bed])
     chains, sides = scan(chain, regions, {})
     table, picks = claim(chains, sides, a)
@@ -330,7 +348,9 @@ def self_check():
     states = {(r[1], r[2]): (r[4], r[6]) for r in table}
     assert states[("chrA", 1200)] == ("1", "gap_selected") and states[("chrA", 2100)] == ("1", "gap_selected"), states
     assert states[("chrA", 7000)] == ("3", "gaps_capped") and states[("chrB", 1)] == ("-", "no_chain"), states
-    # dq 0 (chain 3) is too small, ratio 700/500 passes, 3000 > gap_max would be too_large
+    a.gap_max = 600  # chain 1's first gap is 500 x 700
+    assert [g[0] for g, _ in claim(chains, sides, a)[1]] == [3]
+    a.gap_max = 10000
     # Query side. chrQ:1200-1300 lies in chain 1's first gap (+). Chain 4 is on the minus strand of chrM (length
     # 5000): its gap q 2100-2600 is chrM:2400-2900 forward; chrM:2100-2200, the unmirrored place, has no gap.
     with open(chain, "a") as fh:
@@ -364,8 +384,11 @@ def main():
                     help="--mask_reference_regions_bed: reference regions, only intervals >= --known-min bp")
     ap.add_argument("--known-min", type=int, default=10000)
     ap.add_argument("--gap-min", type=int, default=30)
-    ap.add_argument("--gap-max", type=int, default=2000000)
-    ap.add_argument("--gap-ratio", type=float, default=5)
+    ap.add_argument("--gap-max", type=int, default=10000000)
+    ap.add_argument("--large-gap", type=int, default=2000000)
+    ap.add_argument("--large-ratio", type=float, default=5)
+    ap.add_argument("--large-lastz-args", default="--chain --exact=50 --step=10 --allocate:traceback=1900M "
+                    "--gappedthresh=3000 --inner=2000 --ydrop=9400")
     ap.add_argument("--min-score", type=int, default=5000)
     ap.add_argument("--min-density", type=float, default=0.0)
     ap.add_argument("--lastz-args", default="--chain --hspthresh=3000 --gappedthresh=3000 --inner=2000 --ydrop=9400")

@@ -129,7 +129,7 @@ flowchart TD
   %% Dense fill of the masked arrays
   %% -------------------------
   subgraph DENSE["Dense fill: the masked arrays, back in the top-level chain"]
-    CLAIM["DENSE_FILL: each region goes to the highest-scoring chain spanning it, on its own genome"] --> GAP_ALIGN["Only that chain's gaps over the region, up to 2 Mb: unmask, lastz --chain, axtChain"]
+    CLAIM["DENSE_FILL: each region goes to the highest-scoring chain spanning it, on its own genome"] --> GAP_ALIGN["Only that chain's gaps over the region: unmask, lastz --chain (exact 50 bp seeds over 2 Mb), axtChain"]
     GAP_ALIGN --> SPLICE["Splice the best mini chain into the gap"]
     SPLICE --> DENSE_SCORE["DENSE_FILL_SCORE: rescore"]
     DENSE_SCORE --> DENSE_MERGE["DENSE_FILL_MERGE: sort by score"]

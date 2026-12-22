@@ -101,7 +101,7 @@ One number tunes it: `--array_min_anchors` (default `100000`) is the anchor coun
 - If nothing is found and no BED is given, the run is the same as with the default settings.
 - `DENSE_WINDOWS` reads hspZ's output, so it cannot help a pair whose seeding itself runs out of memory or time. Give those a BED (step 1) or `--dust_masking`.
 - With `--aligner lastz` or `kegalign` there is no `DENSE_WINDOWS`: only the BED is masked and filled.
-- Gaps over 2 Mb on either genome are not aligned, so the largest arrays (e.g. most human centromeric satellite) stay out.
+- Gaps over 10 Mb on either genome are not aligned. Gaps over 2 Mb are seeded with exact 50 bp matches, so less of a diverged array aligns there.
 
 ---
 
