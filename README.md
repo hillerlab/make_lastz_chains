@@ -185,6 +185,7 @@ results/
 ├── 04_axtchain/         *.chain            ← checkpoint for --from chain_antirepeat
 ├─── • chain_antirepeat/ *.clean.chain
 ├── 05_filled_chains/    *.filled.all.chain.gz  ← checkpoint for --from clean_chains
+├─── • dense_fill/       *.dense_fill.tsv, *.dense_filled.all.chain.gz  ← --force_array_masking
 ├── 06_cleaned_chains/   *.chain, *.removed.bed
 ├── 07_final/            *.allfilled.chain.gz   ← final output
 └── pipeline_info/    timeline, trace, DAG

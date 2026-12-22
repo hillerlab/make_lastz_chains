@@ -31,12 +31,13 @@ bash assets/tests/ci/compare.sh
 
 ## 3. Python Script Self-Checks (No Containers / No GPU)
 
-Verify the KegAlign command-rewriting, distributed-partition, and MPS worker scripts directly:
+Verify the KegAlign command-rewriting, distributed-partition, and MPS worker scripts and the dense fill directly:
 
 ```bash
 python3 bin/run_keg_lastz.py --self-check
 python3 bin/rewrite_keg_commands.py --self-check
 python3 bin/run_kegalign_mps_pair.py --self-check
+python3 bin/dense_fill.py --self-check
 ```
 
 ## 4. GPU & Engine Comparison Tests
@@ -59,6 +60,14 @@ bash assets/tests/ci/compare_array.sh
 
 # AMD GPU via ZLUDA
 PROFILE=docker,zluda bash assets/tests/ci/compare_array.sh
+```
+
+### Array Masking Check (`compare_dense_fill.sh`)
+
+CPU only. Cuts a gap into the top chain of the golden and resumes with `--from fill_chains --force_array_masking`, with the region given on the reference and, separately, on the query. Asserts that the gap is filled, that only that chain changes, and that both ways give the same final chain:
+
+```bash
+bash assets/tests/ci/compare_dense_fill.sh
 ```
 
 ### Gap-Fill Engine Check (`compare_fill.sh`)

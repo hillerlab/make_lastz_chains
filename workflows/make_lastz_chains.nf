@@ -44,15 +44,22 @@ workflow MAKE_LASTZ_CHAINS {
     // from TWO_BIT_TO_FA instead, so skip it for that backend.
     def extract_chroms = params.aligner in ['lastz', 'hspz']
 
+    // --force_array_masking: known arrays (--mask_reference_regions_bed) are
+    // soft-masked before seeding, so they never fill the aligner's output.
+    def premask_bed = params.force_array_masking && params.mask_reference_regions_bed ?
+        file(params.mask_reference_regions_bed, checkIfExists: true) : []
+
     PREPARE_REFERENCE_GENOME (
         reference_name,
         reference_genome,
-        extract_chroms
+        extract_chroms,
+        premask_bed
     )
     PREPARE_QUERY_GENOME (
         query_name,
         query_genome,
-        extract_chroms
+        extract_chroms,
+        []
     )
 
     ch_versions = ch_versions.mix(
@@ -70,9 +77,10 @@ workflow MAKE_LASTZ_CHAINS {
 
     // The genomes chaining, fill and clean read: the prepared ones, unless the
     // lastz backend's --window_masking_recovery or the hspz backend's
-    // --dense_windows filter replaced them with masked ones.
+    // --dense_windows filter / --force_array_masking replaced them with masked ones.
     ch_chain_reference = reference_prepared.map { _n, tb, _cs -> tb }.first()
     ch_chain_query     = query_prepared
+    ch_array_regions   = Channel.empty()
 
     // ── 2. Alignment (backend selected by --aligner) ────────────────────────
     switch (params.aligner) {
@@ -90,6 +98,7 @@ workflow MAKE_LASTZ_CHAINS {
             // --dense_windows filter: the genomes with the arrays soft-masked
             ch_chain_reference = HSPZ_ALIGNMENT.out.chain_reference_twobit
             ch_chain_query     = HSPZ_ALIGNMENT.out.chain_query_prepared
+            ch_array_regions   = HSPZ_ALIGNMENT.out.array_regions
             break
 
         case 'kegalign':
@@ -138,7 +147,8 @@ workflow MAKE_LASTZ_CHAINS {
         CHAIN_BUILD.out.merged_chain,
         ch_chain_reference,
         reference_chrom_sz_val,
-        ch_chain_query
+        ch_chain_query,
+        ch_array_regions
     )
     ch_versions = ch_versions.mix(FILL_CLEAN_CHAINS.out.versions)
 

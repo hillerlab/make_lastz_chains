@@ -2,19 +2,27 @@ flowchart TD
   START["main.nf: MAKE_LASTZ_CHAINS"] --> MODE{"params.from?"}
 
   MODE -- "unset / full run" --> FULL_VALIDATE["validateFullRun: require reference_name, query_name, reference_genome, query_genome"]
+  MODE -- "segments" --> SEG_VALIDATE["validateFromSegments: require segments_path + genomes"]
+  MODE -- "chain_antirepeat" --> ANTI_VALIDATE["validateFromChainAntirepeat: require axtchain_path + genomes"]
   MODE -- "fill_chains" --> FILL_VALIDATE["validateFromFillChains: require merged_chain_path + genomes"]
   MODE -- "clean_chains" --> CLEAN_VALIDATE["validateFromCleanChains: require filled_chain_path + genomes"]
 
   %% -------------------------
   %% Shared genome prep logic
   %% -------------------------
-  subgraph PREP_LOGIC["PREPARE_GENOMES(name, genome_path, extract_chroms)"]
+  subgraph PREP_LOGIC["PREPARE_GENOMES(name, genome_path, extract_chroms, mask_bed)"]
     GP_IN["Input genome: FASTA or .2bit"] --> CHROMSIZE["CHROMSIZE: chromsize -s genome → name.chrom.sizes"]
     GP_IN --> IS2BIT{"genome_path endsWith .2bit?"}
     IS2BIT -- "yes" --> STAGE2BIT["Stage existing .2bit"]
     IS2BIT -- "no" --> FA2BIT["FA_TO_TWO_BIT: faToTwoBit; uses -long if forced or FASTA > 4 GB"]
-    STAGE2BIT --> JOIN_PREP["Join .2bit + chrom.sizes by genome_name"]
-    FA2BIT --> JOIN_PREP
+    STAGE2BIT --> DUST_GATE{"params.dust_masking?"}
+    FA2BIT --> DUST_GATE
+    DUST_GATE -- "true" --> DUST["DUSTMASKER + DUST_MASK: soft-mask low-complexity tracts"]
+    DUST_GATE -- "false / default" --> PREMASK_GATE{"mask_bed given? reference only: force_array_masking + mask_reference_regions_bed"}
+    DUST --> PREMASK_GATE
+    PREMASK_GATE -- "yes" --> PREMASK["REFERENCE_MASK_BED: soft-mask the known arrays before seeding"]
+    PREMASK_GATE -- "no / default" --> JOIN_PREP["Join .2bit + chrom.sizes by genome_name"]
+    PREMASK --> JOIN_PREP
     CHROMSIZE --> JOIN_PREP
 
     JOIN_PREP --> PREPARED["Emit prepared = (name, twobit, chrom.sizes)"]
@@ -36,8 +44,30 @@ flowchart TD
   PREP_QUERY --> QUERY_PREP["query_prepared: query_name, query_twobit, query_chrom_sizes"]
   PREP_QUERY --> QUERY_CHROMS["query_chroms_dir"]
 
-  REF_PREP --> PART_REF["PARTITION_TARGET: partition reference as genome_label='target' using seq1_chunk, seq1_lap"]
-  QUERY_PREP --> PART_QUERY["PARTITION_QUERY: partition query using seq2_chunk, seq2_lap"]
+  REF_PREP --> ALIGNER{"params.aligner?"}
+  QUERY_PREP --> ALIGNER
+  ALIGNER -- "lastz / default" --> PART_REF["PARTITION_REFERENCE: partition reference using seq1_chunk, seq1_lap"]
+  ALIGNER -- "lastz / default" --> PART_QUERY["PARTITION_QUERY: partition query using seq2_chunk, seq2_lap"]
+  ALIGNER -- "hspz" --> HSPZ["HSPZ [GPU]: seed and filter HSPs, one task for all --array queries; outputs *.segments"]
+  ALIGNER -- "kegalign" --> KEGALIGN["KEGALIGN_ALIGNMENT [GPU]: seeding, then CPU lastz per partition"]
+
+  %% -------------------------
+  %% hspZ: shared satellite arrays, gapped extension
+  %% -------------------------
+  subgraph ARRAYS["SEGMENTS_TO_PSL: shared satellite arrays + gapped extension"]
+    SEGMENTS["*.segments per query"] --> DENSE_WIN["DENSE_WINDOWS: 100 kb x 100 kb block with >= array_min_anchors? then 10 kb windows along each genome; off skips"]
+    DENSE_WIN --> TRIGGERED{"Arrays found, or mask_reference_regions_bed?"}
+    TRIGGERED -- "no" --> SEG_LASTZ["LASTZ_SEGMENTED: lastz extends the anchors; *.psl.gz by reference chromosome"]
+    TRIGGERED -- "yes" --> DENSE_MODE{"force_array_masking or dense_windows?"}
+    DENSE_MODE -- "report / default: warn, publish BEDs" --> SEG_LASTZ
+    DENSE_MODE -- "fail" --> DENSE_STOP["Stop before lastz"]
+    DENSE_MODE -- "force_array_masking, filter, or known BED" --> DROP["Drop the anchors inside the regions"]
+    DROP --> SEG_LASTZ
+    DROP --> MASK_BOTH["DENSE_MASK_REFERENCE / DENSE_MASK_QUERY / REFERENCE_MASK_BED: soft-mask the regions"]
+    MASK_BOTH --> MASKED["Masked genomes: read by chaining, fill and clean"]
+    DENSE_WIN --> ARRAY_BEDS["Array regions per query: *.reference.bed + *.query.bed"]
+  end
+  HSPZ --> SEGMENTS
 
   PART_REF --> REF_PARTS["splitText target_partitions.txt → target_parts_ch"]
   PART_QUERY --> QUERY_PARTS["splitText query_partitions.txt → query_parts_ch"]
@@ -58,12 +88,12 @@ flowchart TD
   EXPECTED_N --> LASTZ_CHECK["Integrity check: expected_n must equal actual_n"]
   ACTUAL_N --> LASTZ_CHECK
 
-  LASTZ --> BUCKET["Bucket PSLs by reference/target partition key"]
+  LASTZ --> BUCKET["Bucket PSLs by reference partition key"]
   BUCKET --> CAT_PSL["CAT_PSL: concatenate PSLs per bucket, strip # headers, gzip"]
-  CAT_PSL --> PSL_GZ["Bucketed *.psl.gz"]
-
-  PSL_GZ --> PSL_SORT["PSL_SORT_ACC: pslSortAcc nohead; sort all PSLs by target/reference chromosome"]
-  PSL_SORT --> PSL_BUNDLE["PSL_BUNDLE: group sorted PSLs into bundle.N.psl by chromosome/base count"]
+  CAT_PSL --> PSL_SPLIT["PSLTOOLS_SPLIT: split PSLs by reference chromosome"]
+  KEGALIGN --> PSL_SPLIT
+  PSL_SPLIT --> PSL_BUNDLE["Bundle chromosomes by total base count (bundle_psl_max_bases)"]
+  SEG_LASTZ --> PSL_BUNDLE
   REF_PREP --> PSL_BUNDLE
 
   PSL_BUNDLE --> AXT_CHAIN["AXT_CHAIN: axtChain -psl with min_chain_score, chain_linear_gap, optional lastz_q"]
@@ -78,7 +108,9 @@ flowchart TD
   MERGE_CHAIN --> ALL_CHAIN["merged_chain: *.all.chain.gz"]
 
   ALL_CHAIN --> SKIP_FILL{"params.skip_fill_chains?"}
-  SKIP_FILL -- "false / default" --> SPLIT_FILL["CHAINTOOLS_SPLIT: split merged chain into num_fill_jobs chunks"]
+  SKIP_FILL -- "false" --> FILL_ENGINE{"params.repeat_filler_engine?"}
+  FILL_ENGINE -- "hspz" --> FILL_HSPZ["FILL_CHAINS_HSPZ: GPU seeding of every gap, lastz extension, splice, score, merge"]
+  FILL_ENGINE -- "lastz / default" --> SPLIT_FILL["CHAINTOOLS_SPLIT: split merged chain into num_fill_jobs chunks"]
   SPLIT_FILL --> FILL_CHUNKS["Flatten split chain chunks"]
   FILL_CHUNKS --> REPEAT_FILLER["REPEAT_FILLER: repeat_filler gap filling per chunk"]
   REF_PREP --> REPEAT_FILLER
@@ -89,9 +121,24 @@ flowchart TD
   QUERY_PREP --> SCORE
 
   SCORE --> MERGE_FILLED["CHAINTOOLS_MERGE_FILLED_CHAINS: merge scored filled chunks"]
-  MERGE_FILLED --> CHAIN_FOR_CLEAN["chain_for_clean = filled merged chain"]
+  MERGE_FILLED --> FORCE{"params.force_array_masking, and arrays for this query?"}
+  FILL_HSPZ --> FORCE
+  SKIP_FILL -- "true" --> FORCE
 
-  SKIP_FILL -- "true" --> CHAIN_FOR_CLEAN
+  %% -------------------------
+  %% Dense fill of the masked arrays
+  %% -------------------------
+  subgraph DENSE["Dense fill: the masked arrays, back in the top-level chain"]
+    CLAIM["DENSE_FILL: each region goes to the highest-scoring chain spanning it, on its own genome"] --> GAP_ALIGN["Only that chain's gaps over the region, up to 2 Mb: unmask, lastz --chain, axtChain"]
+    GAP_ALIGN --> SPLICE["Splice the best mini chain into the gap"]
+    SPLICE --> DENSE_SCORE["DENSE_FILL_SCORE: rescore"]
+    DENSE_SCORE --> DENSE_MERGE["DENSE_FILL_MERGE: sort by score"]
+  end
+  FORCE -- "true" --> CLAIM
+  ARRAY_BEDS --> CLAIM
+  KNOWN_BED["mask_reference_regions_bed: intervals >= 10 kb"] --> CLAIM
+  FORCE -- "false / default" --> CHAIN_FOR_CLEAN["chain_for_clean"]
+  DENSE_MERGE --> CHAIN_FOR_CLEAN
 
   CHAIN_FOR_CLEAN --> SKIP_CLEAN{"params.skip_clean_chain?"}
   SKIP_CLEAN -- "false / default" --> CLEANER["CHAINC: chainc with sizes, linearGap, clean_chain_parameters"]
@@ -99,9 +146,17 @@ flowchart TD
   QUERY_PREP --> CLEANER
 
   CLEANER --> FILTER["CHAINTOOLS_FILTER: filter by min_chain_score and gzip"]
-  FILTER --> FINAL["Emit final_chain"]
+  SKIP_CLEAN -- "true" --> FILTER
+  FILTER --> FINAL["Emit final_chain: 07_final/*.allfilled.chain.gz"]
+  FINAL --> STATS["CHAINTOOLS_STATS; CHAINTOOLS_COVERAGE with --annotation"]
 
-  SKIP_CLEAN -- "true" --> FINAL
+  %% -------------------------
+  %% Checkpoints from hspZ segments and from axtChain bundles
+  %% -------------------------
+  SEG_VALIDATE --> CP_SEG["Prepare genomes; existing *.segments"]
+  CP_SEG --> SEGMENTS
+  ANTI_VALIDATE --> CP_ANTI["Prepare genomes; existing bundle chains"]
+  CP_ANTI --> ANTIREPEAT
 
   %% -------------------------
   %% Checkpoint from merged chain
@@ -127,3 +182,7 @@ flowchart TD
   CP_CLEAN_META --> CP_CLEANER
   CP_CLEANER --> CP_FILTER["CHAINTOOLS_FILTER_CLEANED_CHAINS"]
   CP_FILTER --> FINAL
+
+  %% v4.1.0: --force_array_masking
+  classDef arrays fill:#fde8c8,stroke:#c77700,color:#222
+  class PREMASK_GATE,PREMASK,ARRAY_BEDS,FORCE,CLAIM,GAP_ALIGN,SPLICE,DENSE_SCORE,DENSE_MERGE,KNOWN_BED,DROP,MASK_BOTH,MASKED arrays

@@ -37,8 +37,8 @@ nextflow run main.nf -params-file params.json -profile docker,gpu \
 
 Before CPU `lastz` extends `hspZ`'s anchors, `DENSE_WINDOWS` scans each query's `.segments` files in two steps:
 
-1. **Trigger check:** Counts anchors in `100 kb × 100 kb` blocks (one reference chromosome × one query chromosome × one strand). If **no** block reaches `100,000` anchors (for comparison, `hg38 × mm39` peaks at ~13.6k; close *Myotis* bats reach 1.5–3.4 M), nothing triggers and the run proceeds untouched.
-2. **Region finding (only when triggered):** Counts anchors in `10 kb` windows along each genome (summed across all partner chromosomes). Any 10 kb window with `>= 100,000` anchors starts a region, which grows into neighboring windows with `>= 10,000` anchors.
+1. **Trigger check:** Counts anchors in `100 kb × 100 kb` blocks (one reference chromosome × one query chromosome × one strand). If **no** block reaches `--array_min_anchors` (default `100,000`) anchors (for comparison, `hg38 × mm39` peaks at ~13.6k; close *Myotis* bats reach 1.5–3.4 M), nothing triggers and the run proceeds untouched.
+2. **Region finding (only when triggered):** Counts anchors in `10 kb` windows along each genome (summed across all partner chromosomes). Any 10 kb window with `>= --array_min_anchors` anchors starts a region, which grows into neighboring windows with at least a tenth of that.
 
 | Mode (`--dense_windows`) | Behavior when triggered |
 |---|---|
@@ -77,7 +77,35 @@ What happens (in **every** `--dense_windows` mode, including `off`, whether or n
 
 ---
 
-## 4. CPU `lastz` Anchor Overflow Recovery: `--window_masking_recovery`
+## 4. Mask the Arrays, Then Fill Them Back In: `--force_array_masking`
+
+`filter` and the BED save the time lastz spends inside the arrays, at the price of leaving the arrays out of the final chain. `--force_array_masking` (default `false`) does both halves:
+
+1. **Known arrays:** `--mask_reference_regions_bed`, if given, is soft-masked into the reference **before** seeding, so those arrays never reach the aligner's output.
+2. **Found arrays:** `DENSE_WINDOWS` runs as with `--dense_windows filter` (whatever `--dense_windows` says): anchors inside the regions are dropped, and both genomes are soft-masked for chaining, fill, and clean.
+3. **Fill:** after the regular fill, `DENSE_FILL` unmasks only those regions, aligns the gaps the highest-scoring chain leaves over them, and splices the alignments in ([details](fill-and-clean.md)).
+
+```bash
+nextflow run main.nf -params-file params.json -profile docker,gpu \
+    --aligner hspz --force_array_masking
+```
+
+One number tunes it: `--array_min_anchors` (default `100000`) is the anchor count that makes a 100 kb × 100 kb block an array. Lower finds more and smaller arrays. On HLmyoMyot9A × HLmyoDau2 without masking (347 M anchors):
+
+| `--array_min_anchors` | Reference + query regions | Anchors inside |
+|---|---|---|
+| `1000000` | 0.81 + 1.32 Mb | 63.9% |
+| `100000` *(default)* | 5.21 + 5.63 Mb | 90.4% |
+| `25000` | 13.4 + 12.2 Mb | 94.0% |
+
+- If nothing is found and no BED is given, the run is the same as with the default settings.
+- `DENSE_WINDOWS` reads hspZ's output, so it cannot help a pair whose seeding itself runs out of memory or time. Give those a BED (step 1) or `--dust_masking`.
+- With `--aligner lastz` or `kegalign` there is no `DENSE_WINDOWS`: only the BED is masked and filled.
+- Gaps over 2 Mb on either genome are not aligned, so the largest arrays (e.g. most human centromeric satellite) stay out.
+
+---
+
+## 5. CPU `lastz` Anchor Overflow Recovery: `--window_masking_recovery`
 
 On `--aligner lastz`, unmasked satellite arrays shared by close species can generate more anchors than `lastz`'s 2^32-byte internal table can hold (`init_from_anchors(): structure size would exceed 2^32`). By default, that job fails and tells you to enable recovery.
 

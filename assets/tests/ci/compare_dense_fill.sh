@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# --dense_fill oracle. The e2e golden final chain with a gap of more than 20 kb on both sides cut into its top chain
-# (too large for the regular fill) and a BED over it, run through --from fill_chains twice with --dense_fill and
-# once without. Asserts:
+# --force_array_masking dense fill oracle. The e2e golden final chain with a gap of more than 20 kb on both sides cut
+# into its top chain (too large for the regular fill), run through --from fill_chains four times: twice with a BED over
+# the gap on the reference (--mask_reference_regions_bed), once with only a query region over it (as DENSE_WINDOWS
+# publishes it in the outdir), once without --force_array_masking. Asserts:
 #   - the dense runs align bases inside the region, the plain run none;
 #   - only the cut chain differs between dense and plain (chains compared without score and id);
-#   - the two dense runs give the same final chain.
+#   - the two reference runs give the same final chain, and so does the query run.
 # Usage: bash assets/tests/ci/compare_dense_fill.sh   [NEXTFLOW_BIN=nextflow PROFILE=docker]
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -58,11 +59,22 @@ with gzip.open(out + "/cut.all.chain.gz", "wt") as fh:
         fh.write(" ".join(hh) + "\n" + "".join("\t".join(map(str, b)) + "\n" for b in bb) + "\n")
 with open(out + "/region.bed", "w") as fh:
     fh.write("%s\t%d\t%d\n" % (h[2], t + gt // 4, t + 3 * gt // 4))
+q = int(h[10]) + sum(b[0] + b[2] for b in blocks[:i]) + blocks[i][0]
+qs, qe = q + gq // 4, q + 3 * gq // 4
+if h[9] == "-":
+    qs, qe = int(h[8]) - qe, int(h[8]) - qs
+with open(out + "/region.query.bed", "w") as fh:
+    fh.write("%s\t%d\t%d\n" % (h[7], qs, qe))
 print(">> fixture: chain %s, gap %s:%d-%d (%d x %d bp)" % (h[12], h[2], t, t + gt, gt, gq))
 EOF
 
-for run in dense1 dense2 plain; do
-  df=(); [ "$run" != plain ] && df=(--dense_fill --dense_fill_regions_bed "$W/region.bed")
+for run in dense1 dense2 query plain; do
+  df=()
+  case $run in
+    dense*) df=(--force_array_masking --mask_reference_regions_bed "$W/region.bed") ;;
+    query)  df=(--force_array_masking); d="$W/out_query/02_hspz/dense_windows"; mkdir -p "$d"
+            : > "$d/test_ref.test_query.reference.bed"; cp "$W/region.query.bed" "$d/test_ref.test_query.query.bed" ;;
+  esac
   echo ">> run: $run"
   "$NF" run main.nf -profile "$P" -params-file assets/tests/ci/e2e_params.json -c assets/tests/ci/e2e.config \
       --from fill_chains --merged_chain_path "$W/cut.all.chain.gz" --outdir "$W/out_$run" -w "$W/nf_work" \
@@ -95,16 +107,17 @@ def inside(chains):
             bp += max(0, min(t + int(b[0]), re_) - max(t, rs))
             t += int(b[0]) + (int(b[1]) if len(b) == 3 else 0)
     return bp
-runs = {r: load(r) for r in ("dense1", "dense2", "plain")}
+runs = {r: load(r) for r in ("dense1", "dense2", "query", "plain")}
 key = lambda c: (c[0], tuple(c[1]))
 plain, dense = set(map(key, runs["plain"])), set(map(key, runs["dense1"]))
-same = gzip.open(glob.glob(W + "/out_dense1/07_final/*.gz")[0]).read() == gzip.open(glob.glob(W + "/out_dense2/07_final/*.gz")[0]).read()
+final = {r: gzip.open(glob.glob(W + "/out_%s/07_final/*.gz" % r)[0]).read() for r in runs}
 checks = [
     ("dense fill aligns inside the region (%d bp; plain %d)" % (inside(runs["dense1"]), inside(runs["plain"])),
      inside(runs["dense1"]) > 0 and inside(runs["plain"]) == 0),
     ("only the cut chain differs (%d only plain, %d only dense)" % (len(plain - dense), len(dense - plain)),
      len(plain - dense) == 1 and len(dense - plain) == 1),
-    ("two dense runs give the same final chain", same),
+    ("two dense runs give the same final chain", final["dense1"] == final["dense2"]),
+    ("the query region alone gives it too", final["dense1"] == final["query"]),
 ]
 fail = 0
 for msg, ok in checks:

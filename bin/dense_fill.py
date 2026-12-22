@@ -4,17 +4,19 @@
 # Distributed under the terms of the Apache License, Version 2.0.
 
 """
-Dense fill (--dense_fill): align the gaps that top-level chains leave over given reference regions, and splice
-the alignments in.
+Dense fill (--force_array_masking): align the gaps that top-level chains leave over given regions of either genome,
+and splice the alignments in.
 
-Tandem arrays and other regions masked before hspZ (--mask_reference_regions_bed, a masked reference) or dropped by
---dense_windows filter get no anchors, so the final chain has no alignment inside them; the regular fill only
+Tandem arrays masked before hspZ (--mask_reference_regions_bed, a masked reference) or found and dropped by
+DENSE_WINDOWS get no anchors, so the final chain has no alignment inside them; the regular fill only
 patches gaps of at most fill_gap_max_size_t/q (20 kb). Most of an array still lies inside a gap of the chain that
 spans it (HLmyoMyot9A arrays: 3.3-5.0 Mb of 6.42 Mb per pair). This step aligns exactly those gaps:
 
-  1. Claim: chains in header-score order (ties: file order); a region goes to the first chain whose reference span
-     overlaps it, which approximates the net's top level without chainNet. Only that chain's gaps over the region
-     are candidates, so lower-level (paralogous) chains are never filled.
+  1. Claim: chains in header-score order (ties: file order); a region goes to the first chain whose span overlaps
+     it, on the reference for --regions and --known-regions, on the query for --query-regions (forward-strand BED;
+     minus-strand chains are mirrored). That approximates the net's top level without chainNet. Only that chain's
+     gaps over the region are candidates, so lower-level (paralogous) chains are never filled. A gap over regions of
+     both genomes is aligned once.
   2. Caps (fixed, so a run is reproducible): both sides of a gap at least --gap-min and at most --gap-max bp, the
      longer side at most --gap-ratio times the shorter.
   3. Align: one lastz per gap on the gap's own two records (unmasked, in the chain's frame, as fill_gaps.py writes
@@ -39,9 +41,21 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import fill_gaps  # noqa: E402  (bin/fill_gaps.py: two_bit_regions, write_fasta, best_mini_chains, splice, COMP)
 
 
-def read_regions(path):
-    """BED (chrom start end, more columns ignored) -> {chrom: [(start, end), ...]} sorted, overlaps merged."""
+def read_regions(paths, known=(), known_min=0):
+    """BEDs (chrom start end, more columns ignored) -> {chrom: [(start, end), ...]} sorted, overlaps merged. Of the
+    known BEDs only merged intervals of at least known_min bp count: a mask BED also holds short DUST tracts."""
     raw = {}
+    for path in paths:
+        read_bed(path, raw)
+    for path in known:
+        extra = {}
+        read_bed(path, extra)
+        for c, ivs in merge(extra).items():
+            raw.setdefault(c, []).extend(iv for iv in ivs if iv[1] - iv[0] >= known_min)
+    return merge(raw)
+
+
+def read_bed(path, raw):
     with fill_gaps.open_text(path) as fh:
         for line in fh:
             p = line.split()
@@ -50,6 +64,9 @@ def read_regions(path):
             s, e = int(p[1]), int(p[2])
             if e > s:
                 raw.setdefault(p[0], []).append((s, e))
+
+
+def merge(raw):
     out = {}
     for c, ivs in raw.items():
         merged = []
@@ -58,7 +75,8 @@ def read_regions(path):
                 merged[-1] = (merged[-1][0], max(merged[-1][1], e))
             else:
                 merged.append((s, e))
-        out[c] = merged
+        if merged:
+            out[c] = merged
     return out
 
 
@@ -78,12 +96,31 @@ def hits(regions, starts, chrom, s, e):
     return out
 
 
-def scan(chain_path, regions):
-    """The chains whose reference span overlaps a region: [score, line_no, header, gaps], where gaps are
+def index(regions):
+    return {c: [s for s, _ in ivs] for c, ivs in regions.items()}
+
+
+def forward(h, s, e):
+    """Forward-strand query coordinates of [s, e) of the chain with header h."""
+    return (int(h[8]) - e, int(h[8]) - s) if h[9] == "-" else (s, e)
+
+
+def over(sides, h, ts, te, qs, qe):
+    """Keys (side, chrom, index) of the regions that [ts, te) x [qs, qe) of the chain (its frame) overlaps."""
+    (t_regions, t_starts), (q_regions, q_starts) = sides
+    keys = [("reference", h[2], i) for i in hits(t_regions, t_starts, h[2], ts, te)]
+    if h[7] in q_regions:
+        s, e = forward(h, qs, qe)
+        keys += [("query", h[7], i) for i in hits(q_regions, q_starts, h[7], s, e)]
+    return keys
+
+
+def scan(chain_path, t_regions, q_regions):
+    """The chains whose span overlaps a region on either genome: [score, line_no, header, gaps], where gaps are
     (block line_no, t_start, t_end, q_start, q_end) in the chain's frame, 0-based half-open. Only the gaps over a
     region are kept (claim() looks at no other): a top-level chain has 10^5-10^6 gaps, and keeping them all took
     8-30 GB on bat pairs."""
-    starts = {c: [s for s, _ in ivs] for c, ivs in regions.items()}
+    sides = ((t_regions, index(t_regions)), (q_regions, index(q_regions)))
     chains, cur, pos = [], None, None
     with fill_gaps.open_text(chain_path) as fh:
         for line_no, line in enumerate(fh):
@@ -94,7 +131,7 @@ def scan(chain_path, regions):
                 cur = None
                 if p[4] != "+":
                     sys.exit("dense_fill: target strand is not + for chain: %s" % line.strip())
-                if hits(regions, starts, p[2], int(p[5]), int(p[6])):
+                if over(sides, p, int(p[5]), int(p[6]), int(p[10]), int(p[11])):
                     cur = [int(p[1]), line_no, p, []]
                     chains.append(cur)
                     pos = [int(p[5]), int(p[10])]
@@ -103,28 +140,27 @@ def scan(chain_path, regions):
                 continue
             size, dt, dq = int(p[0]), int(p[1]), int(p[2])
             tb, qb = pos[0] + size, pos[1] + size
-            if hits(regions, starts, cur[2][2], tb, tb + dt):
+            if over(sides, cur[2], tb, tb + dt, qb, qb + dq):
                 cur[3].append((line_no, tb, tb + dt, qb, qb + dq))
             pos = [tb + dt, qb + dq]
-    return chains, starts
+    return chains, sides
 
 
-def claim(chains, regions, starts, a):
+def claim(chains, sides, a):
     """Region claims and selected gaps. Returns (per-region rows, selected gaps in file order)."""
     owner = {}
     selected = {}
     rows = {}
     for score, line_no, h, gaps in sorted(chains, key=lambda c: (-c[0], c[1])):
-        span = hits(regions, starts, h[2], int(h[5]), int(h[6]))
-        new = [r for r in span if (h[2], r) not in owner]
-        for r in new:
-            owner[(h[2], r)] = (h[12], score)
-            rows[(h[2], r)] = {"gaps": 0, "selected": 0, "too_small": 0, "too_large": 0, "ratio": 0}
+        new = [k for k in over(sides, h, int(h[5]), int(h[6]), int(h[10]), int(h[11])) if k not in owner]
+        for k in new:
+            owner[k] = (h[12], score, line_no)
+            rows[k] = {"gaps": 0, "selected": 0, "too_small": 0, "too_large": 0, "ratio": 0}
         if not new:
             continue
         for g in gaps:
-            over = [r for r in hits(regions, starts, h[2], g[1], g[2]) if (h[2], r) in rows and owner[(h[2], r)][0] == h[12]]
-            if not over:
+            mine = [k for k in over(sides, h, *g[1:]) if k in owner and owner[k][2] == line_no]
+            if not mine:
                 continue
             dt, dq = g[2] - g[1], g[4] - g[3]
             if min(dt, dq) < a.gap_min:
@@ -136,20 +172,21 @@ def claim(chains, regions, starts, a):
             else:
                 why = "selected"
                 selected[g[0]] = (g, h)
-            for r in over:
-                rows[(h[2], r)]["gaps"] += 1
-                rows[(h[2], r)][why] += 1
+            for k in mine:
+                rows[k]["gaps"] += 1
+                rows[k][why] += 1
     table = []
-    for c in sorted(regions):
-        for r, (s, e) in enumerate(regions[c]):
-            k = (c, r)
-            if k not in owner:
-                table.append((c, s, e, "-", "-", "no_chain", 0, 0, 0, 0, 0))
-                continue
-            x = rows[k]
-            state = "gap_selected" if x["selected"] else ("no_gap" if not x["gaps"] else "gaps_capped")
-            table.append((c, s, e, owner[k][0], owner[k][1], state, x["gaps"], x["selected"], x["too_small"],
-                          x["too_large"], x["ratio"]))
+    for side, (regions, _) in zip(("reference", "query"), sides):
+        for c in sorted(regions):
+            for r, (s, e) in enumerate(regions[c]):
+                k = (side, c, r)
+                if k not in owner:
+                    table.append((side, c, s, e, "-", "-", "no_chain", 0, 0, 0, 0, 0))
+                    continue
+                x = rows[k]
+                state = "gap_selected" if x["selected"] else ("no_gap" if not x["gaps"] else "gaps_capped")
+                table.append((side, c, s, e, owner[k][0], owner[k][1], state, x["gaps"], x["selected"],
+                              x["too_small"], x["too_large"], x["ratio"]))
     return table, [selected[k] for k in sorted(selected)]
 
 
@@ -189,9 +226,10 @@ def align(job):
 
 
 def run(a):
-    regions = read_regions(a.regions)
-    chains, starts = scan(a.chain, regions)
-    table, picks = claim(chains, regions, starts, a)
+    t_regions = read_regions(a.regions, a.known_regions, a.known_min)
+    q_regions = read_regions(a.query_regions)
+    chains, sides = scan(a.chain, t_regions, q_regions)
+    table, picks = claim(chains, sides, a)
     del chains
     d = os.path.abspath(a.workdir)
     os.makedirs(d, exist_ok=True)
@@ -202,7 +240,7 @@ def run(a):
         gaps.append((gid, g, h))
     # The gaps' sequences, unmasked, the query in the chain's frame (fill_gaps.py write_shard).
     t_seqs = fill_gaps.two_bit_regions(a.t2bit, [(h[2], g[1], g[2]) for _, g, h in gaps], True, d, "dense_t")
-    q_regs = [(h[7], int(h[8]) - g[4], int(h[8]) - g[3]) if h[9] == "-" else (h[7], g[3], g[4]) for _, g, h in gaps]
+    q_regs = [(h[7],) + forward(h, g[3], g[4]) for _, g, h in gaps]
     q_seqs = fill_gaps.two_bit_regions(a.q2bit, q_regs, True, d, "dense_q")
     with open(os.path.join(d, "gaps.tsv"), "w") as tsv:
         for (gid, g, h), ts, qs in zip(gaps, t_seqs, q_seqs):
@@ -241,25 +279,22 @@ def run(a):
     fill_gaps.splice(argparse.Namespace(chain=a.chain, gaps=os.path.join(d, "gaps.tsv"), min_score=a.min_score,
                                         out=a.out, mini=keep))
     with open(a.report, "w") as out:
-        out.write("# regions: one line per region of %s\n" % os.path.basename(a.regions))
-        out.write("#region\tchrom\tstart\tend\tchain_id\tchain_score\tstate\tgaps\tselected\ttoo_small\ttoo_large\tratio\n")
+        out.write("# regions: one line per region, those of the reference first\n")
+        out.write("#region\tgenome\tchrom\tstart\tend\tchain_id\tchain_score\tstate\tgaps\tselected\ttoo_small\ttoo_large\tratio\n")
         for row in table:
             out.write("region\t" + "\t".join(str(x) for x in row) + "\n")
         out.write("#gap\tgap_id\tchain_id\tt_chrom\tt_start\tt_end\tq_chrom\tq_start\tq_end\tstrand\tstate\tlastz_s\t"
                   "score\taligned_bp\tscore_per_bp\n")
         for gid, g, h in gaps:
             st, secs, score, aligned, density = rep[gid]
-            if h[9] == "-":
-                qs, qe = int(h[8]) - g[4], int(h[8]) - g[3]
-            else:
-                qs, qe = g[3], g[4]
+            qs, qe = forward(h, g[3], g[4])
             out.write("gap\t%s\t%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%s\t%s\t%d\t%d\t%.2f\n" % (
                 gid, h[12], h[2], g[1], g[2], h[7], qs, qe, h[9], st, secs, score, aligned, density))
     states = {}
     for st, *_ in rep.values():
         states[st] = states.get(st, 0) + 1
     print("dense_fill: %d regions, %d claimed, %d gaps aligned: %s" % (
-        sum(len(v) for v in regions.values()), sum(1 for r in table if r[5] != "no_chain"), len(gaps),
+        len(table), sum(1 for r in table if r[6] != "no_chain"), len(gaps),
         ", ".join("%s %d" % kv for kv in sorted(states.items())) or "none"), file=sys.stderr)
 
 
@@ -278,16 +313,34 @@ def self_check():
     bed = os.path.join(d, "r.bed")
     with open(bed, "w") as fh:
         fh.write("chrA\t1200\t1300\nchrA\t2100\t2200\nchrA\t7000\t7100\nchrB\t1\t5\n")
-    regions = read_regions(bed)
-    chains, starts = scan(chain, regions)
     a = argparse.Namespace(gap_min=30, gap_max=2000, gap_ratio=5)
-    table, picks = claim(chains, regions, starts, a)
+    regions = read_regions([bed])
+    chains, sides = scan(chain, regions, {})
+    table, picks = claim(chains, sides, a)
     assert [c[2][12] for c in chains] == ["1", "2", "3"], chains
     assert [(g[0], g[1], g[2], g[3], g[4], h[12]) for g, h in picks] == [(2, 1000, 1500, 1000, 1700, "1"), (3, 2000, 2400, 2200, 2500, "1")], picks
-    states = {(r[0], r[1]): (r[3], r[5]) for r in table}
+    states = {(r[1], r[2]): (r[4], r[6]) for r in table}
     assert states[("chrA", 1200)] == ("1", "gap_selected") and states[("chrA", 2100)] == ("1", "gap_selected"), states
     assert states[("chrA", 7000)] == ("3", "gaps_capped") and states[("chrB", 1)] == ("-", "no_chain"), states
     # dq 0 (chain 3) is too small, ratio 700/500 passes, 3000 > gap_max would be too_large
+    # Query side. chrQ:1200-1300 lies in chain 1's first gap (+). Chain 4 is on the minus strand of chrM (length
+    # 5000): its gap q 2100-2600 is chrM:2400-2900 forward; chrM:2100-2200, the unmirrored place, has no gap.
+    with open(chain, "a") as fh:
+        fh.write("chain 7000 chrC 10000 + 0 3000 chrM 5000 - 2000 4500 4\n100 1000 500\n1900\n\n")
+    with open(bed, "w") as fh:
+        fh.write("chrQ\t1200\t1300\nchrM\t2500\t2600\nchrM\t2100\t2200\nchrZ\t0\t9\n")
+    chains, sides = scan(chain, {}, read_regions([bed]))
+    table, picks = claim(chains, sides, a)
+    assert [(g[1:], h[12]) for g, h in picks] == [((1000, 1500, 1000, 1700), "1"), ((100, 1100, 2100, 2600), "4")], picks
+    states = {(r[0], r[1], r[2]): (r[4], r[6]) for r in table}
+    assert states == {("query", "chrQ", 1200): ("1", "gap_selected"), ("query", "chrM", 2500): ("4", "gap_selected"),
+                      ("query", "chrM", 2100): ("4", "no_gap"), ("query", "chrZ", 0): ("-", "no_chain")}, states
+    # A gap over regions of both genomes is picked once; short known intervals are ignored, touching ones joined.
+    chains, sides = scan(chain, {"chrA": [(1200, 1300)]}, {"chrQ": [(1200, 1300)]})
+    assert len(claim(chains, sides, a)[1]) == 1
+    with open(bed, "w") as fh:
+        fh.write("chrA\t0\t100\nchrA\t500\t900\nchrA\t900\t1500\n")
+    assert read_regions([], [bed], 1000) == {"chrA": [(500, 1500)]}
     print("dense_fill self-check: OK")
 
 
@@ -297,7 +350,11 @@ def main():
     ap.add_argument("--chain")
     ap.add_argument("--t2bit")
     ap.add_argument("--q2bit")
-    ap.add_argument("--regions", help="reference regions (BED)")
+    ap.add_argument("--regions", nargs="*", default=[], help="reference regions (BED files)")
+    ap.add_argument("--query-regions", nargs="*", default=[], help="query regions (BED files, forward strand)")
+    ap.add_argument("--known-regions", nargs="*", default=[],
+                    help="--mask_reference_regions_bed: reference regions, only intervals >= --known-min bp")
+    ap.add_argument("--known-min", type=int, default=10000)
     ap.add_argument("--gap-min", type=int, default=30)
     ap.add_argument("--gap-max", type=int, default=2000000)
     ap.add_argument("--gap-ratio", type=float, default=5)
@@ -313,9 +370,11 @@ def main():
     a = ap.parse_args()
     if a.self_check:
         return self_check()
-    for k in ("chain", "t2bit", "q2bit", "regions", "out", "report"):
+    for k in ("chain", "t2bit", "q2bit", "out", "report"):
         if not getattr(a, k):
             ap.error("--%s is required" % k.replace("_", "-"))
+    if not (a.regions or a.known_regions or a.query_regions):
+        ap.error("give --regions, --known-regions or --query-regions")
     run(a)
 
 

@@ -13,9 +13,11 @@ Distributed under the terms of the Apache License, Version 2.0.
     2. REPEAT_FILLER          — fill gaps in each part in parallel
     3. CHAINTOOLS_MERGE       — merge filled parts
        (--repeat_filler_engine hspz replaces 1-3 with FILL_CHAINS_HSPZ)
-       --dense_fill: DENSE_FILL aligns the top-level chain gaps over the
-       regions of --dense_fill_regions_bed and splices them in, then
-       DENSE_FILL_SCORE rescores and DENSE_FILL_MERGE sorts by score
+       --force_array_masking: DENSE_FILL aligns the top-level chain gaps over
+       the masked arrays (DENSE_WINDOWS' regions of both genomes and the
+       --mask_reference_regions_bed intervals of 10 kb or more) and splices
+       them in, then DENSE_FILL_SCORE rescores and DENSE_FILL_MERGE sorts by
+       score. A query without any such region goes straight to CHAINC
     4. CHAINC                — remove suspicious chains
     5. CHAINTOOLS_FILTER      — apply minimum score filter → final.chain.gz
 
@@ -43,6 +45,7 @@ workflow FILL_CLEAN_CHAINS {
     reference_twobit       // path
     reference_chrom_sizes  // path
     query_genomes          // tuple per query: (query_name, twobit, chrom_sizes)
+    array_regions          // tuple per query with arrays: (query_name, reference BED, query BED); may be empty
 
     main:
     ch_versions = Channel.empty()
@@ -121,16 +124,30 @@ workflow FILL_CLEAN_CHAINS {
         ch_chain_for_clean = merged_chain
     }
 
-    // ── Dense fill (opt-in, --dense_fill) ───────────────────────────────────
-    // The gaps top-level chains leave over the regions (tandem arrays without
-    // anchors): aligned, spliced in, rescored and sorted by score, which chainc
-    // needs. Off: no process here, the chain goes to CHAINC as before.
-    if (params.dense_fill) {
-        ch_dense = ch_chain_for_clean
+    // ── Dense fill (opt-in, --force_array_masking) ──────────────────────────
+    // The gaps top-level chains leave over the masked arrays: aligned, spliced
+    // in, rescored and sorted by score, which chainc needs. Off: no process
+    // here, the chain goes to CHAINC as before.
+    if (params.force_array_masking) {
+        def known_regions = params.mask_reference_regions_bed ?
+            file(params.mask_reference_regions_bed, checkIfExists: true) : []
+
+        // remainder: a query without found arrays keeps its chain, with a null.
+        // The two BEDs are one element, so there is always exactly one to pad.
+        ch_by_arrays = ch_chain_for_clean
             .map { meta, chain -> [ meta.query, meta, chain ] }
+            .join( array_regions.map { q, rbed, qbed -> [ q, [ rbed, qbed ] ] }, remainder: true )
+            .filter { item -> item[1] != null }
+            .map { q, meta, chain, beds -> [ q, meta, chain, beds ? beds[0] : [], beds ? beds[1] : [] ] }
+            .branch { _q, _meta, _chain, rbed, qbed ->
+                fill: known_regions || rbed || qbed
+                skip: true
+            }
+
+        ch_dense = ch_by_arrays.fill
             .combine( query_genomes, by: 0 )
-            .multiMap { _q, meta, chain, twobit, _sizes ->
-                chain:  [ meta, chain ]
+            .multiMap { _q, meta, chain, rbed, qbed, twobit, _sizes ->
+                chain:  [ meta, chain, rbed, qbed ]
                 twobit: twobit
             }
 
@@ -138,14 +155,8 @@ workflow FILL_CLEAN_CHAINS {
             ch_dense.chain,
             reference_twobit,
             ch_dense.twobit,
-            file(params.dense_fill_regions_bed, checkIfExists: true),
-            params.dense_fill_gap_max,
-            params.dense_fill_gap_ratio,
-            params.dense_fill_min_score,
-            params.dense_fill_min_density,
-            params.dense_fill_lastz_args,
             params.chain_linear_gap,
-            params.dense_fill_timeout,
+            known_regions
         )
 
         ch_dense_score = DENSE_FILL.out.chain
@@ -167,6 +178,7 @@ workflow FILL_CLEAN_CHAINS {
         )
 
         ch_chain_for_clean = DENSE_FILL_MERGE.out.chain_gz
+            .mix( ch_by_arrays.skip.map { _q, meta, chain, _r, _qb -> [ meta, chain ] } )
         ch_versions = ch_versions.mix(DENSE_FILL.out.versions)
         ch_versions = ch_versions.mix(DENSE_FILL_SCORE.out.versions)
         ch_versions = ch_versions.mix(DENSE_FILL_MERGE.out.versions)

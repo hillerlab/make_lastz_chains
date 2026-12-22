@@ -52,6 +52,8 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 | `dust_min_tract` | `100` | Minimum merged DUST tract length (bp) to soft-mask (`0` masks all intervals) |
 | `dense_windows` | `report` | `hspz` shared-satellite scan mode: `report`, `filter`, `fail`, or `off` |
 | `mask_reference_regions_bed` | `""` | BED of reference intervals whose `hspz` anchors are dropped and soft-masked downstream |
+| `force_array_masking` | `false` | Mask the arrays (found by `dense_windows`, plus `mask_reference_regions_bed`), align without them, then fill them into the top-level chains |
+| `array_min_anchors` | `100000` | Anchors in a 100 kb × 100 kb block that make it an array (`dense_windows`, `force_array_masking`) |
 | `window_masking_recovery` | `false` | `--aligner lastz`: recover anchor-overflowed jobs with WindowMasker + 5×5 re-runs |
 
 ## Chain Building, Gap Filling, Cleaning & QC
@@ -103,6 +105,7 @@ results/
 │   ├── bundle.*.chain                                    (checkpoint for --from chain_antirepeat)
 │   └── chain_antirepeat/       *.clean.chain
 ├── 05_filled_chains/           *.filled.all.chain.gz     (checkpoint for --from clean_chains)
+│   └── dense_fill/             *.dense_fill.tsv, *.dense_filled.all.chain.gz (--force_array_masking)
 ├── 06_cleaned_chains/          *.chain, *.removed.bed, *.new_chain_ids.txt
 ├── 07_final/
 │   ├── <ref>.<query>.allfilled.chain.gz                  (final alignment chains)

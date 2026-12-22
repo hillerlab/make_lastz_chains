@@ -26,6 +26,7 @@ include { CHROMSIZE      } from '../../../modules/local/chromsize/main'
 include { EXTRACT_CHROMS } from '../../../modules/local/extract_chroms/main'
 include { TWO_BIT_TO_FA as DUST_TO_FA } from '../../../modules/local/two_bit_to_fa/main'
 include { DUSTMASKER     } from '../../../modules/local/dustmasker/main'
+include { MASK_GENOME as REFERENCE_MASK_BED } from '../../../modules/local/mask_genome/main'
 include { MASK_GENOME as DUST_MASK    } from '../../../modules/local/mask_genome/main'
 
 workflow PREPARE_GENOMES {
@@ -33,6 +34,7 @@ workflow PREPARE_GENOMES {
     genome_name    // val: e.g. 'hg38', or a list of names (--array queries)
     genome_path    // val: path to genome file (FASTA or .2bit), or a list matching genome_name
     extract_chroms // val: true/false
+    mask_bed       // BED to soft-mask into the genome before anything reads it, or []
 
     main:
     ch_versions = Channel.empty()
@@ -64,6 +66,13 @@ workflow PREPARE_GENOMES {
         DUST_MASK ( twobit_ch.join( DUSTMASKER.out.bed ) )
         twobit_ch = DUST_MASK.out.twobit
         ch_versions = ch_versions.mix( DUST_TO_FA.out.versions, DUSTMASKER.out.versions, DUST_MASK.out.versions )
+    }
+
+    // --force_array_masking: the known arrays, likewise.
+    if (mask_bed) {
+        REFERENCE_MASK_BED ( twobit_ch.map { n, tb -> [ n, tb, mask_bed ] } )
+        twobit_ch = REFERENCE_MASK_BED.out.twobit
+        ch_versions = ch_versions.mix( REFERENCE_MASK_BED.out.versions )
     }
 
     // Join twobit and chrom_sizes on genome_name

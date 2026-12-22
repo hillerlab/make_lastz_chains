@@ -91,6 +91,7 @@ workflow HSPZ_ALIGNMENT {
     psl_by_chrom           = SEGMENTS_TO_PSL.out.psl_by_chrom
     chain_reference_twobit = SEGMENTS_TO_PSL.out.chain_reference_twobit   // --dense_windows filter may mask it
     chain_query_prepared   = SEGMENTS_TO_PSL.out.chain_query_prepared
+    array_regions          = SEGMENTS_TO_PSL.out.array_regions            // (query, reference BED, query BED)
     versions               = REFERENCE_TO_FA.out.versions
                     .mix( QUERY_TO_FA.out.versions, HSPZ.out.versions, SEGMENTS_TO_PSL.out.versions )
 }

@@ -19,7 +19,7 @@ Distributed under the terms of the Apache License, Version 2.0.
 
     --dense_windows (default report): DENSE_WINDOWS first reads each query's
     segments for satellite arrays shared by both genomes (a 100 kb x 100 kb
-    block with >= 100k anchors, then 10 kb windows along each genome).
+    block with >= --array_min_anchors, then 10 kb windows along each genome).
       report — log a warning and publish the report; lastz is not held back
       filter — drop the anchors inside the regions, and soft-mask the regions
                into the genomes chaining, fill and clean read (DENSE_MASK_*)
@@ -32,6 +32,8 @@ Distributed under the terms of the Apache License, Version 2.0.
     files. REFERENCE_MASK_BED soft-masks the BED into the reference once per
     run (it does not depend on the queries, so --reference_cache_dir keeps it);
     with filter, DENSE_MASK_REFERENCE adds the found regions on top.
+    --force_array_masking: filter, whatever --dense_windows says; array_regions
+    then tells FILL_CLEAN_CHAINS which gaps to align unmasked.
     --lastz_segments_per_job N: N segments files per LASTZ_SEGMENTED task
     instead of one; each file runs as it does alone, so the PSL is the same.
 
@@ -40,6 +42,8 @@ Distributed under the terms of the Apache License, Version 2.0.
            chain_reference_twobit / chain_query_prepared — the genomes the
            later steps read: the masked ones after --dense_windows filter
            found arrays, the inputs otherwise.
+           array_regions — (query, reference BED, query BED) of each query
+           with arrays; no item for the others.
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -61,7 +65,10 @@ workflow SEGMENTS_TO_PSL {
     lastz_y              // val
 
     main:
-    def dense_mode         = params.dense_windows.toString()
+    // --force_array_masking is filter plus the dense fill. In a full run the BED
+    // is then already soft-masked into the reference (PREPARE_GENOMES).
+    def dense_mode         = params.force_array_masking ? 'filter' : params.dense_windows.toString()
+    def premasked          = params.force_array_masking && !params.from
     def mask_bed           = params.mask_reference_regions_bed ?
         file(params.mask_reference_regions_bed, checkIfExists: true) : []
     def masking            = params.mask_reference_regions_bed as boolean
@@ -70,6 +77,7 @@ workflow SEGMENTS_TO_PSL {
     ch_extend              = ch_segments
     chain_reference_twobit = reference_twobit
     chain_query_prepared   = ch_query_prepared
+    array_regions          = Channel.empty()
 
     // ── --dense_windows: shared satellite arrays, one task per query ────────
     if (dense_mode != 'off' || masking) {
@@ -84,6 +92,7 @@ workflow SEGMENTS_TO_PSL {
             mask_bed
         )
         ch_versions = ch_versions.mix( DENSE_WINDOWS.out.versions )
+        array_regions = DENSE_WINDOWS.out.regions.map { q, _ref, rbed, qbed -> [ q, rbed, qbed ] }
 
         // (query, filtered): the query's segments are replaced by its kept files.
         // The warning or error names what was found.
@@ -142,7 +151,7 @@ workflow SEGMENTS_TO_PSL {
 
         // The BED, soft-masked into the reference the later steps read: once per
         // run, whatever the queries are.
-        if (masking) {
+        if (masking && !premasked) {
             REFERENCE_MASK_BED (
                 reference_twobit.map { tb -> [ params.reference_name.toString(), tb, mask_bed ] }
             )
@@ -261,5 +270,6 @@ workflow SEGMENTS_TO_PSL {
     psl_by_chrom           = ch_psl_by_chrom
     chain_reference_twobit = chain_reference_twobit
     chain_query_prepared   = chain_query_prepared
+    array_regions          = array_regions
     versions               = LASTZ_SEGMENTED.out.versions.mix( ch_versions )
 }

@@ -96,9 +96,12 @@ if (params.help) {
         --min_chain_score     INT     Minimum chain score [default: 1000]
         --chain_linear_gap    STR     linearGap model: loose|medium [default: loose]
         --skip_fill_chains            Skip the fill-chains step
-        --dense_fill                  After the fill, align the top-level chain gaps over the
-                                      reference regions of --dense_fill_regions_bed (BED; e.g.
-                                      tandem arrays) and splice them in [default: off]
+        --force_array_masking         Mask the satellite arrays both genomes share (found in
+                                      hspZ's anchors, plus --mask_reference_regions_bed), align
+                                      without them, then align the top-level chain's gaps over
+                                      them unmasked and splice those in [default: off]
+        --array_min_anchors   INT     Anchors in a 100 kb x 100 kb block that make it an array
+                                      [default: 100000]
         --skip_clean_chain            Skip the chain-cleaning step
         --annotation          PATH    BED/GTF/GFF annotation for chain coverage QC (optional, skipped when unset)
 
@@ -244,30 +247,45 @@ def validateFillEngine(boolean requireFill = true) {
              && !(['gpu', 'zluda'].intersect(workflow.profile.tokenize(',')))) {
         errors << "  --repeat_filler_engine hspz requires the gpu or zluda profile (e.g. -profile docker,gpu or docker,zluda)."
     }
-    errors.addAll(validateDenseFill())
+    errors.addAll(validateArrayMasking())
     return errors
 }
 
-// --dense_fill: the top-level chain gaps over the regions of --dense_fill_regions_bed.
-def validateDenseFill() {
+// --force_array_masking: mask the arrays of both genomes, align without them,
+// then fill the top-level chain's gaps over them.
+def validateArrayMasking() {
     def errors = []
-    if (!params.dense_fill) return errors
-    if (!params.dense_fill_regions_bed) {
-        errors << "  --dense_fill needs --dense_fill_regions_bed (a BED of reference regions, e.g. the tandem arrays)"
-    } else if (!file(params.dense_fill_regions_bed.toString()).exists()) {
-        errors << "  --dense_fill_regions_bed not found: ${params.dense_fill_regions_bed}"
-    }
-    if (!(params.dense_fill_gap_max.toString().isInteger() && (params.dense_fill_gap_max as long) >= 30))
-        errors << "  --dense_fill_gap_max must be an integer >= 30 (got '${params.dense_fill_gap_max}')"
-    if (!(params.dense_fill_gap_ratio.toString().isNumber() && (params.dense_fill_gap_ratio as double) >= 1))
-        errors << "  --dense_fill_gap_ratio must be a number >= 1 (got '${params.dense_fill_gap_ratio}')"
-    if (!(params.dense_fill_min_score.toString().isInteger() && (params.dense_fill_min_score as long) >= 0))
-        errors << "  --dense_fill_min_score must be an integer >= 0 (got '${params.dense_fill_min_score}')"
-    if (!(params.dense_fill_min_density.toString().isNumber() && (params.dense_fill_min_density as double) >= 0))
-        errors << "  --dense_fill_min_density must be a number >= 0 (score per aligned base; got '${params.dense_fill_min_density}')"
-    if (!(params.dense_fill_timeout.toString().isInteger() && (params.dense_fill_timeout as long) >= 0))
-        errors << "  --dense_fill_timeout must be an integer >= 0 (seconds per gap; got '${params.dense_fill_timeout}')"
+    if (!(params.array_min_anchors.toString().isLong() && (params.array_min_anchors as long) >= 10))
+        errors << "  --array_min_anchors must be an integer >= 10 (got '${params.array_min_anchors}')"
+    if (params.mask_reference_regions_bed && !file(params.mask_reference_regions_bed.toString()).exists())
+        errors << "  --mask_reference_regions_bed not found: ${params.mask_reference_regions_bed}"
+    if (!params.force_array_masking) return errors
+    if (params.dense_windows.toString() == 'fail')
+        errors << "  --force_array_masking filters the arrays it finds; it cannot be used with --dense_windows fail"
+    if (params.from == 'clean_chains')
+        errors << "  --force_array_masking has no effect with --from clean_chains (the fill is before it); use --from fill_chains"
+    if (!params.from && params.aligner != 'hspz' && !params.mask_reference_regions_bed)
+        errors << "  --force_array_masking finds arrays in hspZ's anchors: with --aligner ${params.aligner} give the known ones in --mask_reference_regions_bed"
+    if (params.from in ['fill_chains', 'chain_antirepeat'] && !params.mask_reference_regions_bed && !foundArrays())
+        errors << "  --force_array_masking --from ${params.from}: no arrays to fill. Give --mask_reference_regions_bed, or the outdir of " +
+                  "the run whose DENSE_WINDOWS found some (02_hspz/dense_windows/)"
     return errors
+}
+
+// --from fill_chains / chain_antirepeat: the BEDs DENSE_WINDOWS wrote to this
+// outdir in the run being resumed, [ reference BED, query BED ], or null.
+def foundArrays() {
+    def beds = ['reference', 'query'].collect { side ->
+        file("${params.outdir}/02_hspz/dense_windows/${params.reference_name}.${params.query_name}.${side}.bed")
+    }
+    return beds.every { it.exists() } ? beds : null
+}
+
+// The same as FILL_CLEAN_CHAINS' array_regions input.
+def foundArraysChannel() {
+    def beds = params.force_array_masking ? foundArrays() : null
+    if (beds) log.info "force_array_masking: arrays found by the earlier run: ${beds*.name.join(', ')}"
+    return beds ? Channel.of( [ params.query_name.toString(), beds[0], beds[1] ] ) : Channel.empty()
 }
 
 // --dense_windows: satellite arrays shared by both genomes, found in the hspZ
@@ -422,7 +440,7 @@ workflow FULL_RUN {
 
       Reference : ${params.reference_name}  (${params.reference_genome})
       Query  : ${params.array ? "${queries.size()} queries from ${params.array} (one hspZ --query-list batch)" : "${params.query_name}   (${params.query_genome})"}
-      Aligner: ${params.aligner}${params.aligner == 'kegalign' ? " (${params.kegalign_executor}${(params.kegalign_mps_workers as int) > 1 ? ", MPS x${params.kegalign_mps_workers}" : ''})" : ''}${params.aligner == 'hspz' ? " (${params.hspz_gpus} GPU${params.hspz_gpus.toString() == '1' ? '' : 's'}${params.dense_windows.toString() == 'report' ? '' : ", dense windows: ${params.dense_windows}"}${params.mask_reference_regions_bed ? ", masked reference regions: ${file(params.mask_reference_regions_bed.toString()).name}" : ''}${(params.lastz_segments_per_job as int) > 1 ? ", ${params.lastz_segments_per_job} segments files per lastz job" : ''})" : ''}${params.aligner == 'lastz' && params.window_masking_recovery ? ' (window-masking recovery)' : ''}
+      Aligner: ${params.aligner}${params.aligner == 'kegalign' ? " (${params.kegalign_executor}${(params.kegalign_mps_workers as int) > 1 ? ", MPS x${params.kegalign_mps_workers}" : ''})" : ''}${params.aligner == 'hspz' ? " (${params.hspz_gpus} GPU${params.hspz_gpus.toString() == '1' ? '' : 's'}${params.force_array_masking ? ', arrays masked and dense-filled' : params.dense_windows.toString() == 'report' ? '' : ", dense windows: ${params.dense_windows}"}${params.mask_reference_regions_bed ? ", masked reference regions: ${file(params.mask_reference_regions_bed.toString()).name}" : ''}${(params.lastz_segments_per_job as int) > 1 ? ", ${params.lastz_segments_per_job} segments files per lastz job" : ''})" : ''}${params.aligner == 'lastz' && params.window_masking_recovery ? ' (window-masking recovery)' : ''}
       Outdir : ${params.outdir}${params.dust_masking ? "\n      DUST   : low-complexity tracts >= ${params.dust_min_tract} bp soft-masked into both genomes (--dust_masking)" : ''}${params.reference_cache_dir ? "\n      Cache  : ${params.reference_cache_dir} (--reference_cache_dir)" : ''}
       Fill   : ${params.skip_fill_chains ? 'SKIPPED' : 'enabled'}
       Clean  : ${params.skip_clean_chain ? 'SKIPPED' : 'enabled'}
@@ -435,7 +453,7 @@ workflow FULL_RUN {
     if (!(params.dense_windows.toString() in ['report', 'off']) && params.aligner != 'hspz') {
         log.warn "--dense_windows applies to --aligner hspz (and -entry FROM_SEGMENTS) only; it is ignored with --aligner ${params.aligner}"
     }
-    if (params.mask_reference_regions_bed && params.aligner != 'hspz') {
+    if (params.mask_reference_regions_bed && params.aligner != 'hspz' && !params.force_array_masking) {
         log.warn "--mask_reference_regions_bed applies to --aligner hspz (and -entry FROM_SEGMENTS) only; it is ignored with --aligner ${params.aligner}"
     }
 
@@ -485,12 +503,14 @@ workflow FROM_CHAIN_ANTIREPEAT {
     PREPARE_REFERENCE_GENOME (
         params.reference_name,
         params.reference_genome,
-        false
+        false,
+        []
     )
     PREPARE_QUERY_GENOME (
         params.query_name,
         params.query_genome,
-        false
+        false,
+        []
     )
 
     // INFO: (reference_name, reference_twobit, reference_chrom_sizes)
@@ -526,7 +546,8 @@ workflow FROM_CHAIN_ANTIREPEAT {
         CHAINTOOLS_MERGE.out.chain_gz,
         reference_twobit,
         reference_chrom_sizes,
-        query_prepared
+        query_prepared,
+        foundArraysChannel()
     )
 
     // — stats — keep in sync across all entry workflows
@@ -557,7 +578,7 @@ workflow FROM_SEGMENTS {
       Reference : ${params.reference_name}
       Query  : ${params.query_name}
       Input  : ${params.segments_path}
-      Dense  : ${params.dense_windows} (--dense_windows)${params.mask_reference_regions_bed ? "\n      Mask   : ${params.mask_reference_regions_bed} (--mask_reference_regions_bed)" : ''}${(params.lastz_segments_per_job as int) > 1 ? "\n      LASTZ  : ${params.lastz_segments_per_job} segments files per job (--lastz_segments_per_job)" : ''}
+      Dense  : ${params.force_array_masking ? 'arrays masked and dense-filled (--force_array_masking)' : params.dense_windows + ' (--dense_windows)'}${params.mask_reference_regions_bed ? "\n      Mask   : ${params.mask_reference_regions_bed} (--mask_reference_regions_bed)" : ''}${(params.lastz_segments_per_job as int) > 1 ? "\n      LASTZ  : ${params.lastz_segments_per_job} segments files per job (--lastz_segments_per_job)" : ''}
       Outdir : ${params.outdir}
       Fill   : ${params.skip_fill_chains ? 'SKIPPED' : 'enabled'}
       Clean  : ${params.skip_clean_chain ? 'SKIPPED' : 'enabled'}
@@ -570,12 +591,14 @@ workflow FROM_SEGMENTS {
     PREPARE_REFERENCE_GENOME (
         params.reference_name,
         params.reference_genome,
-        true
+        true,
+        []
     )
     PREPARE_QUERY_GENOME (
         params.query_name,
         params.query_genome,
-        true
+        true,
+        []
     )
 
     // INFO: (reference_name, reference_twobit, reference_chrom_sizes)
@@ -636,7 +659,8 @@ workflow FROM_SEGMENTS {
         CHAIN_BUILD.out.merged_chain,
         SEGMENTS_TO_PSL.out.chain_reference_twobit,
         reference_chrom_sizes,
-        SEGMENTS_TO_PSL.out.chain_query_prepared
+        SEGMENTS_TO_PSL.out.chain_query_prepared,
+        SEGMENTS_TO_PSL.out.array_regions
     )
 
     // — stats — keep in sync across all entry workflows
@@ -677,12 +701,14 @@ workflow FROM_FILL_CHAINS {
     PREPARE_REFERENCE_GENOME (
         params.reference_name,
         params.reference_genome,
-        false
+        false,
+        []
     )
     PREPARE_QUERY_GENOME (
         params.query_name,
         params.query_genome,
-        false
+        false,
+        []
     )
 
     // INFO: (reference_name, reference_twobit, reference_chrom_sizes)
@@ -700,7 +726,8 @@ workflow FROM_FILL_CHAINS {
         ch_merged_chain,
         reference_twobit,
         reference_chrom_sizes,
-        query_prepared
+        query_prepared,
+        foundArraysChannel()
     )
 
     // — stats — keep in sync across all entry workflows
@@ -739,12 +766,14 @@ workflow FROM_CLEAN_CHAINS {
     PREPARE_REFERENCE_GENOME (
         params.reference_name,
         params.reference_genome,
-        false
+        false,
+        []
     )
     PREPARE_QUERY_GENOME (
         params.query_name,
         params.query_genome,
-        false
+        false,
+        []
     )
 
     // INFO: (reference_name, reference_twobit, reference_chrom_sizes)

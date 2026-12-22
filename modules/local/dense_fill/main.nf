@@ -5,14 +5,14 @@ Distributed under the terms of the Apache License, Version 2.0.
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    DENSE_FILL — align the gaps top-level chains leave over given reference regions
-    (--dense_fill; bin/dense_fill.py).
+    DENSE_FILL — align the gaps top-level chains leave over the masked arrays of
+    either genome (--force_array_masking; bin/dense_fill.py).
 
-    Tandem arrays masked before hspZ or dropped by --dense_windows filter have no
+    Tandem arrays masked before hspZ or dropped by DENSE_WINDOWS have no
     anchors, so no alignment there reaches the final chain, and the regular fill
     stops at 20 kb gaps. Each region is claimed by the highest-scoring chain whose
-    reference span overlaps it; that chain's gaps over the region, within fixed
-    size caps, are aligned one by one (lastz on the gap's own two records, unmasked,
+    span overlaps it, on the region's own genome; that chain's gaps over the
+    region, within fixed size caps, are aligned one by one (lastz on the gap's own two records, unmasked,
     then axtChain) and the best mini chain is spliced in as the regular fill does.
     Lower-level chains over the same region are not touched.
 
@@ -31,17 +31,12 @@ process DENSE_FILL {
     container 'ghcr.io/hillerlab/make_lastz_chains:latest'
 
     input:
-    tuple val(meta), path(chain)          // the filled (or merged) chain, *.chain.gz
+    // The filled (or merged) chain, and the regions DENSE_WINDOWS found in this pair ([] for none)
+    tuple val(meta), path(chain), path(reference_regions, stageAs: 'found/*'), path(query_regions, stageAs: 'found/*')
     path  reference_twobit
     path  query_twobit
-    path  regions                         // reference regions, BED
-    val   gap_max
-    val   gap_ratio
-    val   min_score
-    val   min_density
-    val   lastz_args
     val   chain_linear_gap
-    val   timeout
+    path  known_regions, stageAs: 'known/*'   // --mask_reference_regions_bed, or []
 
     output:
     tuple val(meta), path("*.dense_filled.chain"), emit: chain
@@ -51,19 +46,17 @@ process DENSE_FILL {
     script:
     def args   = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"
+    // Gap caps, minimum score and lastz options are dense_fill.py's defaults; ext.args can override them.
+    def regions = (reference_regions ? "--regions ${reference_regions} " : '') +
+        (query_regions ? "--query-regions ${query_regions} " : '') +
+        (known_regions ? "--known-regions ${known_regions}" : '')
     """
     dense_fill.py \\
         --chain ${chain} \\
         --t2bit ${reference_twobit} \\
         --q2bit ${query_twobit} \\
-        --regions ${regions} \\
-        --gap-max ${gap_max} \\
-        --gap-ratio ${gap_ratio} \\
-        --min-score ${min_score} \\
-        --min-density ${min_density} \\
-        --lastz-args="${lastz_args}" \\
+        ${regions} \\
         --linear-gap ${chain_linear_gap} \\
-        --timeout ${timeout} \\
         --workers ${task.cpus} \\
         --out ${prefix}.dense_filled.chain \\
         --report ${prefix}.dense_fill.tsv \\
