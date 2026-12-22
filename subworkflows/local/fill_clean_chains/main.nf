@@ -51,7 +51,7 @@ workflow FILL_CLEAN_CHAINS {
     ch_versions = Channel.empty()
 
     // ── Fill chains (optional) ──────────────────────────────────────────────
-    if (!params.skip_fill_chains && params.repeat_filler_engine == 'hspz') {
+    if (!params.skip_fill_chains.toString().toBoolean() && params.repeat_filler_engine == 'hspz') {
         FILL_CHAINS_HSPZ (
             merged_chain,
             reference_twobit,
@@ -59,7 +59,7 @@ workflow FILL_CLEAN_CHAINS {
         )
         ch_chain_for_clean = FILL_CHAINS_HSPZ.out.chain_gz
         ch_versions = ch_versions.mix(FILL_CHAINS_HSPZ.out.versions)
-    } else if (!params.skip_fill_chains) {
+    } else if (!params.skip_fill_chains.toString().toBoolean()) {
         CHAINTOOLS_SPLIT (
             merged_chain,
             params.num_fill_jobs
@@ -88,7 +88,7 @@ workflow FILL_CLEAN_CHAINS {
             params.fill_lastz_k,
             params.fill_lastz_l,
             params.chain_linear_gap,
-            params.skip_fill_unmask,
+            params.skip_fill_unmask.toString().toBoolean(),
         )
 
         ch_score = REPEAT_FILLER.out.filled_chain
@@ -128,7 +128,7 @@ workflow FILL_CLEAN_CHAINS {
     // The gaps top-level chains leave over the masked arrays: aligned, spliced
     // in, rescored and sorted by score, which chainc needs. Off: no process
     // here, the chain goes to CHAINC as before.
-    if (params.force_array_masking) {
+    if (params.force_array_masking.toString().toBoolean()) {
         def known_regions = params.mask_reference_regions_bed ?
             file(params.mask_reference_regions_bed, checkIfExists: true) : []
 
@@ -185,7 +185,7 @@ workflow FILL_CLEAN_CHAINS {
     }
 
     // ── Clean chains (optional) ─────────────────────────────────────────────
-    if (!params.skip_clean_chain) {
+    if (!params.skip_clean_chain.toString().toBoolean()) {
         ch_clean = ch_chain_for_clean
             .map { meta, chain -> [ meta.query, meta, chain ] }
             .combine( query_genomes, by: 0 )

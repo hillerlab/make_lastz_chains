@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- **Nextflow** `>= 25.04.6` and `< 26` (Nextflow 26.x does not parse the current `nextflow.config` syntax)
+- **Nextflow** `>= 25.04.6` (tested on 25.04, 25.10, 26.04 and 26.10)
 - **Java** (required by Nextflow)
 - **Container runtime:** Docker, Apptainer, or Singularity
 - **GPU (optional):** NVIDIA GPU for `--aligner hspz`, `--aligner kegalign`, or `--repeat_filler_engine hspz` (see [Alignment Backends](aligners.md) for AMD/ZLUDA dev support)
@@ -96,7 +96,7 @@ How `--array` works:
 
 ## Execution Profiles
 
-Combine one **container** profile, one **executor** profile, and optionally **`gpu`** (comma-separated, e.g., `-profile apptainer,slurm,gpu`):
+Combine one **container** profile, one **executor** profile, and optionally **`gpu`** (comma-separated, e.g., `-profile apptainer,slurm,gpu`). Put the container engine first: Nextflow 26 applies profiles in the order given, and `gpu,docker` would lose the GPU option that `docker,gpu` keeps:
 
 | Profile | Purpose |
 |---|---|

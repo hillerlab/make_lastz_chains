@@ -58,7 +58,7 @@ workflow FILL_CHAINS_HSPZ {
         params.fill_gap_min_size_t,
         params.fill_gap_min_size_q,
         params.fill_hspz_shards,
-        params.skip_fill_unmask,
+        params.skip_fill_unmask.toString().toBoolean(),
     )
 
     HSPZ_FILL (
@@ -72,9 +72,9 @@ workflow FILL_CHAINS_HSPZ {
         [ files ].flatten().collect { f -> [ "${meta.query}/${f.name - ext}".toString(), meta, f ] }
     }
     ch_lastz = FILL_GAPS.out.shards
-        .flatMap { meta, t, _q -> per_shard(meta, t, '.t.fa') }
-        .join( FILL_GAPS.out.shards.flatMap { meta, _t, q -> per_shard(meta, q, '.q.fa') } )
-        .join( HSPZ_FILL.out.segments.flatMap { meta, s -> per_shard(meta, s, '.segments') } )
+        .flatMap { meta, t, _q -> per_shard.call(meta, t, '.t.fa') }
+        .join( FILL_GAPS.out.shards.flatMap { meta, _t, q -> per_shard.call(meta, q, '.q.fa') } )
+        .join( HSPZ_FILL.out.segments.flatMap { meta, s -> per_shard.call(meta, s, '.segments') } )
         .map { key, meta, t, _m2, q, _m3, s -> [ meta, key.tokenize('/')[-1], t, q, s ] }
 
     LASTZ_FILL (

@@ -60,7 +60,7 @@ workflow PREPARE_GENOMES {
 
     // --dust_masking: the genome with its low-complexity tracts soft-masked
     // replaces the input for everything below.
-    if (params.dust_masking) {
+    if (params.dust_masking.toString().toBoolean()) {
         DUST_TO_FA ( twobit_ch )
         DUSTMASKER ( DUST_TO_FA.out.fasta, params.dust_min_tract )
         DUST_MASK ( twobit_ch.join( DUSTMASKER.out.bed ) )

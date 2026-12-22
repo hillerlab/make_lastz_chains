@@ -75,7 +75,7 @@
                 "dense_windows": {
                     "type": "string",
                     "default": "report",
-                    "description": "--aligner hspz and -entry FROM_SEGMENTS: look in hspZ's anchors for satellite arrays shared by both genomes before lastz extends them. Trigger: a 100 kb x 100 kb block with >= 100k anchors (hg38 x mm39 peaks at 13.6k); regions: 10 kb windows along each genome with >= 100k anchors, grown through >= 10k. report: warn and publish the regions (02_hspz/dense_windows/); filter: drop the anchors inside the regions and soft-mask them for chaining, fill and clean; fail: stop before lastz; off: skip. Without a trigger nothing changes. Recommended: filter for very close species.",
+                    "description": "--aligner hspz and --from segments: look in hspZ's anchors for satellite arrays shared by both genomes before lastz extends them. Trigger: a 100 kb x 100 kb block with >= 100k anchors (hg38 x mm39 peaks at 13.6k); regions: 10 kb windows along each genome with >= 100k anchors, grown through >= 10k. report: warn and publish the regions (02_hspz/dense_windows/); filter: drop the anchors inside the regions and soft-mask them for chaining, fill and clean; fail: stop before lastz; off: skip. Without a trigger nothing changes. Recommended: filter for very close species.",
                     "enum": [
                         "report",
                         "filter",
@@ -121,7 +121,7 @@
                     "type": "string",
                     "format": "file-path",
                     "default": "",
-                    "description": "--aligner hspz and -entry FROM_SEGMENTS: BED of reference regions whose hspZ anchors are dropped before lastz in every --dense_windows mode (also off), triggered or not; chaining, fill and clean read the reference with them soft-masked. For satellite arrays whose anchors are too sparse to trigger --dense_windows while lastz extends each of them through megabases of soft-masked satellite (hs1 HSat3 on chr15 and chrY against elephants: 8 h lastz jobs). The dropped regions are published in 02_hspz/dense_windows/ as *.mask_reference.bed.",
+                    "description": "--aligner hspz and --from segments: BED of reference regions whose hspZ anchors are dropped before lastz in every --dense_windows mode (also off), triggered or not; chaining, fill and clean read the reference with them soft-masked. For satellite arrays whose anchors are too sparse to trigger --dense_windows while lastz extends each of them through megabases of soft-masked satellite (hs1 HSat3 on chr15 and chrY against elephants: 8 h lastz jobs). The dropped regions are published in 02_hspz/dense_windows/ as *.mask_reference.bed.",
                     "fa_icon": "fas fa-mask"
                 },
                 "force_array_masking": {
@@ -140,7 +140,7 @@
                     "type": "integer",
                     "default": 1,
                     "minimum": 1,
-                    "description": "--aligner hspz and -entry FROM_SEGMENTS: segments files one LASTZ_SEGMENTED task runs, one after another. Each file runs exactly as it does alone, so the PSL and the chains are the same for any value; N means N times fewer scheduler jobs. 1 (default): one file per task.",
+                    "description": "--aligner hspz and --from segments: segments files one LASTZ_SEGMENTED task runs, one after another. Each file runs exactly as it does alone, so the PSL and the chains are the same for any value; N means N times fewer scheduler jobs. 1 (default): one file per task.",
                     "fa_icon": "fas fa-layer-group"
                 },
                 "save_psl": {

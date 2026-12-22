@@ -67,8 +67,8 @@ workflow SEGMENTS_TO_PSL {
     main:
     // --force_array_masking is filter plus the dense fill. In a full run the BED
     // is then already soft-masked into the reference (PREPARE_GENOMES).
-    def dense_mode         = params.force_array_masking ? 'filter' : params.dense_windows.toString()
-    def premasked          = params.force_array_masking && !params.from
+    def dense_mode         = params.force_array_masking.toString().toBoolean() ? 'filter' : params.dense_windows.toString()
+    def premasked          = params.force_array_masking.toString().toBoolean() && !params.from
     def mask_bed           = params.mask_reference_regions_bed ?
         file(params.mask_reference_regions_bed, checkIfExists: true) : []
     def masking            = params.mask_reference_regions_bed as boolean

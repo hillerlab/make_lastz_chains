@@ -48,15 +48,14 @@ def pslBundles(meta, chroms, files, chrom_sizes, long max_bases, boolean stub_ru
 
     def bundles = []
     def current = []
-    long bases = 0
-    for (c in sizes.keySet().toList().sort { a, b -> sizes[b] <=> sizes[a] }) {
-        if (!by_chrom.containsKey(c)) continue
+    def bases = 0L
+    sizes.keySet().toList().sort { a, b -> sizes[b] <=> sizes[a] }.findAll { c -> by_chrom.containsKey(c) }.each { c ->
         bases += sizes[c]
         current << c
         if (bases >= max_bases || current.size() > 1000) {
             bundles << current
             current = []
-            bases = 0
+            bases = 0L
         }
     }
     if (current) bundles << current

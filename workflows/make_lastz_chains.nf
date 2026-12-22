@@ -46,7 +46,7 @@ workflow MAKE_LASTZ_CHAINS {
 
     // --force_array_masking: known arrays (--mask_reference_regions_bed) are
     // soft-masked before seeding, so they never fill the aligner's output.
-    def premask_bed = params.force_array_masking && params.mask_reference_regions_bed ?
+    def premask_bed = params.force_array_masking.toString().toBoolean() && params.mask_reference_regions_bed ?
         file(params.mask_reference_regions_bed, checkIfExists: true) : []
 
     PREPARE_REFERENCE_GENOME (
@@ -83,51 +83,47 @@ workflow MAKE_LASTZ_CHAINS {
     ch_array_regions   = Channel.empty()
 
     // ── 2. Alignment (backend selected by --aligner) ────────────────────────
-    switch (params.aligner) {
-        case 'hspz':
-            HSPZ_ALIGNMENT (
-                reference_prepared,
-                query_prepared,
-                reference_chroms_dir,
-                query_chroms_dir
-            )
-            // already split by reference chromosome: no PSLTOOLS_SPLIT pass
-            ch_alignment_psl = Channel.empty()
-            ch_psl_by_chrom  = HSPZ_ALIGNMENT.out.psl_by_chrom
-            ch_versions      = ch_versions.mix(HSPZ_ALIGNMENT.out.versions)
-            // --dense_windows filter: the genomes with the arrays soft-masked
-            ch_chain_reference = HSPZ_ALIGNMENT.out.chain_reference_twobit
-            ch_chain_query     = HSPZ_ALIGNMENT.out.chain_query_prepared
-            ch_array_regions   = HSPZ_ALIGNMENT.out.array_regions
-            break
-
-        case 'kegalign':
-            KEGALIGN_ALIGNMENT (
-                reference_prepared,
-                query_prepared
-            )
-            ch_alignment_psl = KEGALIGN_ALIGNMENT.out.psl_gz
-            ch_psl_by_chrom  = Channel.empty()
-            ch_versions      = ch_versions.mix(KEGALIGN_ALIGNMENT.out.versions)
-            break
-
-        case 'lastz':
-            LASTZ_ALIGNMENT (
-                reference_prepared,
-                query_prepared,
-                reference_chroms_dir,
-                query_chroms_dir
-            )
-            ch_alignment_psl = LASTZ_ALIGNMENT.out.psl_gz
-            ch_psl_by_chrom  = Channel.empty()
-            ch_versions      = ch_versions.mix(LASTZ_ALIGNMENT.out.versions)
-            // --window_masking_recovery: the masked genomes after a recovery
-            ch_chain_reference = LASTZ_ALIGNMENT.out.chain_reference_twobit
-            ch_chain_query     = LASTZ_ALIGNMENT.out.chain_query_prepared
-            break
-
-        default:
-            throw new Exception("Invalid aligner: ${params.aligner}")
+    if (params.aligner == 'hspz') {
+        HSPZ_ALIGNMENT (
+            reference_prepared,
+            query_prepared,
+            reference_chroms_dir,
+            query_chroms_dir
+        )
+        // already split by reference chromosome: no PSLTOOLS_SPLIT pass
+        ch_alignment_psl = Channel.empty()
+        ch_psl_by_chrom  = HSPZ_ALIGNMENT.out.psl_by_chrom
+        ch_versions      = ch_versions.mix(HSPZ_ALIGNMENT.out.versions)
+        // --dense_windows filter: the genomes with the arrays soft-masked
+        ch_chain_reference = HSPZ_ALIGNMENT.out.chain_reference_twobit
+        ch_chain_query     = HSPZ_ALIGNMENT.out.chain_query_prepared
+        ch_array_regions   = HSPZ_ALIGNMENT.out.array_regions
+    }
+    else if (params.aligner == 'kegalign') {
+        KEGALIGN_ALIGNMENT (
+            reference_prepared,
+            query_prepared
+        )
+        ch_alignment_psl = KEGALIGN_ALIGNMENT.out.psl_gz
+        ch_psl_by_chrom  = Channel.empty()
+        ch_versions      = ch_versions.mix(KEGALIGN_ALIGNMENT.out.versions)
+    }
+    else if (params.aligner == 'lastz') {
+        LASTZ_ALIGNMENT (
+            reference_prepared,
+            query_prepared,
+            reference_chroms_dir,
+            query_chroms_dir
+        )
+        ch_alignment_psl = LASTZ_ALIGNMENT.out.psl_gz
+        ch_psl_by_chrom  = Channel.empty()
+        ch_versions      = ch_versions.mix(LASTZ_ALIGNMENT.out.versions)
+        // --window_masking_recovery: the masked genomes after a recovery
+        ch_chain_reference = LASTZ_ALIGNMENT.out.chain_reference_twobit
+        ch_chain_query     = LASTZ_ALIGNMENT.out.chain_query_prepared
+    }
+    else {
+        error "Invalid aligner: ${params.aligner}"
     }
 
     // ── 3. Chain building (one bubble per query, keyed by meta.query) ───────

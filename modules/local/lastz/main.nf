@@ -13,6 +13,17 @@
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
+// The strict parser (Nextflow 26) resolves safe_part(...) to a function, not to the
+// closure of that name in the process. Same rule as there; the process text itself
+// stays as it was because it is part of the task hash (-resume).
+def safe_part(String p) {
+    if (p.startsWith("BULK")) {
+        return p.split(":")[0]
+    }
+    def parts = p.split(":")
+    return "${parts[1]}_${parts[2]}"
+}
+
 process LASTZ {
     tag "${reference_part} vs ${query_part}"
     label 'process_fast'

@@ -1,7 +1,6 @@
 name: CI
 
-# Repo requires nextflow >=25.04.6; 26.x currently rejects its config
-# (`if` block after other config). Pin to the working 25.04.6.
+# Repo requires nextflow >=25.04.6. CI runs that minimum version; 26.x works too.
 x-install-nextflow: &install-nextflow
   name: Install Nextflow 25.04.6
   run: |

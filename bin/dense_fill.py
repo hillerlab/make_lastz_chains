@@ -190,6 +190,12 @@ def claim(chains, sides, a):
     return table, [selected[k] for k in sorted(selected)]
 
 
+def complain(gid, tool, r):
+    """The gap stays open and its report line says so; the reason goes to the task's log."""
+    why = " ".join(r.stderr.decode(errors="replace").split())
+    print("dense_fill: WARNING: gap %s: %s failed (exit %d): %s" % (gid, tool, r.returncode, why[-500:]), file=sys.stderr)
+
+
 def align(job):
     """lastz + axtChain on one gap's two records; returns its report fields."""
     gid, d, lastz_args, linear_gap, timeout = job
@@ -198,16 +204,18 @@ def align(job):
     t0 = time.time()
     try:
         with open(axt, "w") as out:
-            rc = subprocess.run(["lastz", t, q] + lastz_args + ["--strand=plus", "--format=axt"],
-                                stdout=out, stderr=subprocess.PIPE, timeout=timeout).returncode
+            r = subprocess.run(["lastz", t, q] + lastz_args + ["--strand=plus", "--format=axt"],
+                               stdout=out, stderr=subprocess.PIPE, timeout=timeout)
     except subprocess.TimeoutExpired:
         return gid, "timeout", round(time.time() - t0, 1), 0, 0, None
     secs = round(time.time() - t0, 1)
-    if rc != 0:
+    if r.returncode != 0:
+        complain(gid, "lastz", r)
         return gid, "lastz_failed", secs, 0, 0, None
     r = subprocess.run(["axtChain", "-linearGap=" + linear_gap, "-faT", "-faQ", axt, t, q, mini],
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     if r.returncode != 0:
+        complain(gid, "axtChain", r)
         return gid, "axtchain_failed", secs, 0, 0, None
     score, aligned, n = 0, 0, 0
     with open(mini) as fh:

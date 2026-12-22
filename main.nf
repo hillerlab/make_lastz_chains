@@ -24,7 +24,7 @@ nextflow.enable.dsl = 2
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-if (params.help) {
+def showHelp() {
     log.info """
     > make_lastz_chains v${workflow.manifest.version}
     > Portable solution to generate genome alignment chains using lastz
@@ -43,9 +43,10 @@ if (params.help) {
             -profile        apptainer,slurm
 
     Checkpoint entry points (resume from a published intermediate):
-        -entry FROM_FILL_CHAINS   Start from *.all.chain.gz  (skips LASTZ + chain building)
-        -entry FROM_CLEAN_CHAINS  Start from *.filled.chain.gz (skips fill step)
-        -entry FROM_SEGMENTS      Start from hspZ *.segments  (skips GPU stage)
+        --from segments           Start from hspZ *.segments  (skips GPU stage)
+        --from chain_antirepeat   Start from axtChain bundles (skips LASTZ)
+        --from fill_chains        Start from *.all.chain.gz  (skips LASTZ + chain building)
+        --from clean_chains       Start from *.filled.chain.gz (skips fill step)
 
         Required extra params for FROM_FILL_CHAINS (--from fill_chains):
             --merged_chain_path      PATH  Path to *.all.chain.gz
@@ -122,7 +123,7 @@ if (params.help) {
     System.exit(0)
 }
 
-if (params.version) {
+def showVersion() {
     log.info "make_lastz_chains v${workflow.manifest.version}"
     System.exit(0)
 }
@@ -242,7 +243,7 @@ def validateFillEngine(boolean requireFill = true) {
     if (!(['lastz', 'hspz'].contains(params.repeat_filler_engine))) {
         errors << "  --repeat_filler_engine must be 'lastz' or 'hspz' (got '${params.repeat_filler_engine}')"
     }
-    else if (requireFill && params.repeat_filler_engine == 'hspz' && !params.skip_fill_chains
+    else if (requireFill && params.repeat_filler_engine == 'hspz' && !params.skip_fill_chains.toString().toBoolean()
              && params.from != 'clean_chains'
              && !(['gpu', 'zluda'].intersect(workflow.profile.tokenize(',')))) {
         errors << "  --repeat_filler_engine hspz requires the gpu or zluda profile (e.g. -profile docker,gpu or docker,zluda)."
@@ -259,7 +260,7 @@ def validateArrayMasking() {
         errors << "  --array_min_anchors must be an integer >= 10 (got '${params.array_min_anchors}')"
     if (params.mask_reference_regions_bed && !file(params.mask_reference_regions_bed.toString()).exists())
         errors << "  --mask_reference_regions_bed not found: ${params.mask_reference_regions_bed}"
-    if (!params.force_array_masking) return errors
+    if (!params.force_array_masking.toString().toBoolean()) return errors
     if (params.dense_windows.toString() == 'fail')
         errors << "  --force_array_masking filters the arrays it finds; it cannot be used with --dense_windows fail"
     if (params.from == 'clean_chains')
@@ -283,7 +284,7 @@ def foundArrays() {
 
 // The same as FILL_CLEAN_CHAINS' array_regions input.
 def foundArraysChannel() {
-    def beds = params.force_array_masking ? foundArrays() : null
+    def beds = params.force_array_masking.toString().toBoolean() ? foundArrays() : null
     if (beds) log.info "force_array_masking: arrays found by the earlier run: ${beds*.name.join(', ')}"
     return beds ? Channel.of( [ params.query_name.toString(), beds[0], beds[1] ] ) : Channel.empty()
 }
@@ -414,6 +415,19 @@ workflow MAKE_LASTZ_CHAINS {
 }
 
 workflow {
+    if (params.help.toString().toBoolean())    showHelp()
+    if (params.version.toString().toBoolean()) showVersion()
+    // Under the strict parser a command-line value reaches the scripts as text.
+    // FA_TO_TWO_BIT and KEGALIGN test this one as it is (editing their source
+    // would invalidate -resume), so a textual 'false' must not get there.
+    if (params.force_long_2bit && params.force_long_2bit.toString().toLowerCase() in ['false', '0'])
+        error "--force_long_2bit ${params.force_long_2bit}: leave it out (false is the default) or set it in -params-file"
+
+    // Handlers live in the entry workflow: the strict parser allows no
+    // statements beside the script's declarations.
+    workflow.onComplete = { reportCompletion() }
+    workflow.onError = { log.error "Pipeline error: ${workflow.errorMessage}" }
+
     MAKE_LASTZ_CHAINS()
 }
 
@@ -440,21 +454,21 @@ workflow FULL_RUN {
 
       Reference : ${params.reference_name}  (${params.reference_genome})
       Query  : ${params.array ? "${queries.size()} queries from ${params.array} (one hspZ --query-list batch)" : "${params.query_name}   (${params.query_genome})"}
-      Aligner: ${params.aligner}${params.aligner == 'kegalign' ? " (${params.kegalign_executor}${(params.kegalign_mps_workers as int) > 1 ? ", MPS x${params.kegalign_mps_workers}" : ''})" : ''}${params.aligner == 'hspz' ? " (${params.hspz_gpus} GPU${params.hspz_gpus.toString() == '1' ? '' : 's'}${params.force_array_masking ? ', arrays masked and dense-filled' : params.dense_windows.toString() == 'report' ? '' : ", dense windows: ${params.dense_windows}"}${params.mask_reference_regions_bed ? ", masked reference regions: ${file(params.mask_reference_regions_bed.toString()).name}" : ''}${(params.lastz_segments_per_job as int) > 1 ? ", ${params.lastz_segments_per_job} segments files per lastz job" : ''})" : ''}${params.aligner == 'lastz' && params.window_masking_recovery ? ' (window-masking recovery)' : ''}
-      Outdir : ${params.outdir}${params.dust_masking ? "\n      DUST   : low-complexity tracts >= ${params.dust_min_tract} bp soft-masked into both genomes (--dust_masking)" : ''}${params.reference_cache_dir ? "\n      Cache  : ${params.reference_cache_dir} (--reference_cache_dir)" : ''}
-      Fill   : ${params.skip_fill_chains ? 'SKIPPED' : 'enabled'}
-      Clean  : ${params.skip_clean_chain ? 'SKIPPED' : 'enabled'}
+      Aligner: ${params.aligner}${params.aligner == 'kegalign' ? " (${params.kegalign_executor}${(params.kegalign_mps_workers as int) > 1 ? ", MPS x${params.kegalign_mps_workers}" : ''})" : ''}${params.aligner == 'hspz' ? " (${params.hspz_gpus} GPU${params.hspz_gpus.toString() == '1' ? '' : 's'}${params.force_array_masking.toString().toBoolean() ? ', arrays masked and dense-filled' : params.dense_windows.toString() == 'report' ? '' : ", dense windows: ${params.dense_windows}"}${params.mask_reference_regions_bed ? ", masked reference regions: ${file(params.mask_reference_regions_bed.toString()).name}" : ''}${(params.lastz_segments_per_job as int) > 1 ? ", ${params.lastz_segments_per_job} segments files per lastz job" : ''})" : ''}${params.aligner == 'lastz' && params.window_masking_recovery.toString().toBoolean() ? ' (window-masking recovery)' : ''}
+      Outdir : ${params.outdir}${params.dust_masking.toString().toBoolean() ? "\n      DUST   : low-complexity tracts >= ${params.dust_min_tract} bp soft-masked into both genomes (--dust_masking)" : ''}${params.reference_cache_dir ? "\n      Cache  : ${params.reference_cache_dir} (--reference_cache_dir)" : ''}
+      Fill   : ${params.skip_fill_chains.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
+      Clean  : ${params.skip_clean_chain.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
       Profile: ${workflow.profile}
     """.stripIndent()
 
-    if (params.window_masking_recovery && params.aligner != 'lastz') {
+    if (params.window_masking_recovery.toString().toBoolean() && params.aligner != 'lastz') {
         log.warn "--window_masking_recovery applies to --aligner lastz only; it is ignored with --aligner ${params.aligner}"
     }
     if (!(params.dense_windows.toString() in ['report', 'off']) && params.aligner != 'hspz') {
-        log.warn "--dense_windows applies to --aligner hspz (and -entry FROM_SEGMENTS) only; it is ignored with --aligner ${params.aligner}"
+        log.warn "--dense_windows applies to --aligner hspz (and --from segments) only; it is ignored with --aligner ${params.aligner}"
     }
-    if (params.mask_reference_regions_bed && params.aligner != 'hspz' && !params.force_array_masking) {
-        log.warn "--mask_reference_regions_bed applies to --aligner hspz (and -entry FROM_SEGMENTS) only; it is ignored with --aligner ${params.aligner}"
+    if (params.mask_reference_regions_bed && params.aligner != 'hspz' && !params.force_array_masking.toString().toBoolean()) {
+        log.warn "--mask_reference_regions_bed applies to --aligner hspz (and --from segments) only; it is ignored with --aligner ${params.aligner}"
     }
 
     CHAINS(
@@ -494,8 +508,8 @@ workflow FROM_CHAIN_ANTIREPEAT {
       Query  : ${params.query_name}
       Input  : ${params.axtchain_path}
       Outdir : ${params.outdir}
-      Fill   : ${params.skip_fill_chains ? 'SKIPPED' : 'enabled'}
-      Clean  : ${params.skip_clean_chain ? 'SKIPPED' : 'enabled'}
+      Fill   : ${params.skip_fill_chains.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
+      Clean  : ${params.skip_clean_chain.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
       Profile: ${workflow.profile}
     """.stripIndent()
 
@@ -578,10 +592,10 @@ workflow FROM_SEGMENTS {
       Reference : ${params.reference_name}
       Query  : ${params.query_name}
       Input  : ${params.segments_path}
-      Dense  : ${params.force_array_masking ? 'arrays masked and dense-filled (--force_array_masking)' : params.dense_windows + ' (--dense_windows)'}${params.mask_reference_regions_bed ? "\n      Mask   : ${params.mask_reference_regions_bed} (--mask_reference_regions_bed)" : ''}${(params.lastz_segments_per_job as int) > 1 ? "\n      LASTZ  : ${params.lastz_segments_per_job} segments files per job (--lastz_segments_per_job)" : ''}
+      Dense  : ${params.force_array_masking.toString().toBoolean() ? 'arrays masked and dense-filled (--force_array_masking)' : params.dense_windows + ' (--dense_windows)'}${params.mask_reference_regions_bed ? "\n      Mask   : ${params.mask_reference_regions_bed} (--mask_reference_regions_bed)" : ''}${(params.lastz_segments_per_job as int) > 1 ? "\n      LASTZ  : ${params.lastz_segments_per_job} segments files per job (--lastz_segments_per_job)" : ''}
       Outdir : ${params.outdir}
-      Fill   : ${params.skip_fill_chains ? 'SKIPPED' : 'enabled'}
-      Clean  : ${params.skip_clean_chain ? 'SKIPPED' : 'enabled'}
+      Fill   : ${params.skip_fill_chains.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
+      Clean  : ${params.skip_clean_chain.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
       Profile: ${workflow.profile}
     """.stripIndent()
 
@@ -692,8 +706,8 @@ workflow FROM_FILL_CHAINS {
       Query  : ${params.query_name}
       Input  : ${params.merged_chain_path}
       Outdir : ${params.outdir}
-      Fill   : ${params.skip_fill_chains ? 'SKIPPED' : 'enabled'}
-      Clean  : ${params.skip_clean_chain ? 'SKIPPED' : 'enabled'}
+      Fill   : ${params.skip_fill_chains.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
+      Clean  : ${params.skip_clean_chain.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
       Profile: ${workflow.profile}
     """.stripIndent()
 
@@ -825,7 +839,7 @@ workflow FROM_CLEAN_CHAINS {
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-workflow.onComplete {
+def reportCompletion() {
     if (workflow.success) {
         log.info "Pipeline completed successfully!"
         // --array publishes each query under <outdir>/<query>/
@@ -842,8 +856,4 @@ workflow.onComplete {
     } else {
         log.error "Pipeline FAILED — ${workflow.errorMessage}"
     }
-}
-
-workflow.onError {
-    log.error "Pipeline error: ${workflow.errorMessage}"
 }

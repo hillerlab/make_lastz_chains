@@ -50,9 +50,9 @@ def partitionChroms(String part) {
 def splitRange(String part, int n, long lap) {
     def (twobit, chrom, range) = part.split(':')
     def (start, end) = range.split('-').collect { it as long }
-    long step = Math.max(1L, (long) Math.ceil((end - start) / (double) n))
+    def step = Math.max(1L, Math.ceil((end - start) / (n as double)) as long)
     def pieces = []
-    for (long a = start; a < end; a += step) {
+    start.step(end, step) { a ->
         pieces << "${twobit}:${chrom}:${a}-${Math.min(end, a + step + lap)}".toString()
     }
     return pieces
@@ -67,12 +67,12 @@ def splitPartition(String part, int n, long lap, Map sizes) {
     def fields = part.split(':')
     def twobit = fields[1]
     def chroms = fields[2..-1]
-    long piece = Math.max(1L, (long) Math.ceil(chroms.sum { sizes[it] as long } / (double) n))
+    def piece = Math.max(1L, Math.ceil(chroms.sum { c -> sizes[c] as long } / (n as double)) as long)
     def pieces = []
     def small  = []
     chroms.each { c ->
-        long len = sizes[c] as long
-        if (len > piece) pieces += splitRange("${twobit}:${c}:0-${len}".toString(), (int) Math.ceil(len / (double) piece), lap)
+        def len = sizes[c] as long
+        if (len > piece) pieces += splitRange("${twobit}:${c}:0-${len}".toString(), Math.ceil(len / (piece as double)) as int, lap)
         else small << c
     }
     if (small) pieces << "${fields[0]}r:${twobit}:${small.join(':')}".toString()
@@ -176,7 +176,7 @@ workflow LASTZ_ALIGNMENT {
     // ── --window_masking_recovery: masked 5x5 re-run of overflowed pairs ────
     // Nothing below runs unless a LASTZ job overflowed (collect() of an empty
     // channel emits nothing), so a pair that never overflows pays nothing.
-    if (params.window_masking_recovery) {
+    if (params.window_masking_recovery.toString().toBoolean()) {
         ch_overflow = LASTZ.out.overflow.map { rp, qp, _marker -> [ rp, qp ] }
         ch_any      = ch_overflow.collect(flat: false)
 

@@ -15,7 +15,7 @@ Genome alignment happens in two steps:
 | `kegalign` | NVIDIA GPU (seeding) + CPU (`lastz`) | GPU clusters running KegAlign | No | Reference yes; query capped at ~6 GB |
 
 > [!IMPORTANT]
-> `hspz` and `kegalign` require `-profile ...,gpu` (or `zluda`). If you forget the GPU profile, the pipeline stops at startup instead of silently falling back to CPU `lastz`.
+> `hspz` and `kegalign` require `-profile ...,gpu` (or `zluda`), with the container engine first (`docker,gpu`, not `gpu,docker`). If you forget the GPU profile, the pipeline stops at startup instead of silently falling back to CPU `lastz`.
 
 ---
 

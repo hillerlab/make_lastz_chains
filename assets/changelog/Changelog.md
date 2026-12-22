@@ -60,6 +60,7 @@ Added `--force_array_masking` (opt-in): satellite arrays are masked in both geno
 - Works with `--array` (each query with its own regions), and with `--from segments`, `chain_antirepeat` and `fill_chains`; the last one patches a finished chain.
 - Outputs: `05_filled_chains/dense_fill/*.dense_fill.tsv`, with one line per region (genome; claiming chain; gap selected, capped or absent) and one per aligned gap (lastz seconds, score, aligned bases, inserted or not), and the dense-filled chain `*.dense_filled.all.chain.gz`.
 - Off by default. Without the switch none of these steps exist. The e2e goldens and the `test_segments` and `test_hspz` final chains are identical to 4.0.0.
+- A gap whose lastz or axtChain fails stays open, and the reason is written to the task's log.
 - The pipeline diagram (`assets/pipeline/make_lastz_chains.mermaid`) now shows the hspz and kegalign backends, all `--from` checkpoints, `DENSE_WINDOWS` and the dense fill.
 - Dense fill validated on HLmyoMyot9A (131 arrays, 6.42 Mb, reference regions only) against HLmyoDau2 and HLmolMol2:
   - top-level aligned bp inside the arrays in the final chain rose from 1.69 to 2.74 Mb and from 255 to 364 kb;
@@ -67,6 +68,17 @@ Added `--force_array_masking` (opt-in): satellite arrays are masked in both geno
   - CHAINC split 0.7% and 25% of the inserted alignment back out as chain-breaking.
 - The largest gap sets the cost: a 1.98 Mb × 1.87 Mb gap took 39 min of lastz on a zen5 node. `DENSE_FILL` uses 4 CPUs and 12 GB, and holds only the gaps over the regions.
 - Test: `assets/tests/ci/compare_dense_fill.sh` cuts a gap into the top chain of the e2e golden. It asserts that the dense fill aligns inside the region and the plain run does not, that only that chain differs, that two dense runs are identical, and that a query region over the same gap gives the same chain.
+
+### Nextflow 26
+
+- The pipeline runs on Nextflow 26, whose parser no longer accepts conditional blocks in the config, loops and `switch` in workflows, or statements beside a script's declarations. The minimum version stays 25.04.6.
+- The conditional blocks of `nextflow.config` are now files in `conf/`, included at the same place, so the settings and their precedence are the same.
+- True/false parameters given on the command line are converted explicitly (`--skip_fill_chains false`). Only `true`, `y` and `1` count as true.
+- `-entry FROM_...` is gone from the help: Nextflow 26 rejects it. Use `--from segments`, `chain_antirepeat`, `fill_chains` or `clean_chains`.
+- With several profiles, put the container engine first (`-profile docker,gpu`): Nextflow 26 applies them in the order given.
+- On a machine or job with one GPU, pass `--hspz_gpus 1`: with the default of 2, Nextflow 26.10 stops (`Task requirement exceeds available accelerators`).
+- Tested on 25.04, 25.10, 26.04 and 26.10; hspZ and KegAlign on an A100 with 25.10.4 and 26.10.6.
+- `-resume` keeps finished work after this update, but not from Nextflow 25 to 26: finish a run on the version it started with.
 
 ---
 
