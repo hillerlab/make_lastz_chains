@@ -30,10 +30,17 @@ spans it (HLmyoMyot9A arrays: 3.3-5.0 Mb of 6.42 Mb per pair). This step aligns 
 
 Output: the chain with the inserted blocks (header scores are stale: rescore and sort it after), and a report with
 one line per region and one per aligned gap.
+
+With --aligner alignz step 3 runs on the GPU, in a task of its own between two calls of this script:
+  --stage select   steps 1 and 2. Writes the gaps' records to --workdir, normal/ and large/ (exact seeds) apart, and
+                   the claims to plan.json.
+  --stage splice   axtChain on each gap's alignments (--axt, the records named as the gaps), then step 4. --gaps is
+                   select's directory; it is only read.
 """
 
 import argparse
 import bisect
+import json
 import multiprocessing
 import os
 import subprocess
@@ -226,11 +233,17 @@ def align_once(gid, d, lastz_args, linear_gap, timeout):
     if r.returncode != 0:
         complain(gid, "lastz", r)
         return gid, "lastz_failed", secs, 0, 0, None
+    state, score, aligned, mini = chain_gap(gid, axt, t, q, mini, linear_gap)
+    return gid, state, secs, score, aligned, mini
+
+
+def chain_gap(gid, axt, t, q, mini, linear_gap):
+    """axtChain on one gap's alignments: (state, score and aligned bp of the best mini chain, the file or None)."""
     r = subprocess.run(["axtChain", "-linearGap=" + linear_gap, "-faT", "-faQ", axt, t, q, mini],
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     if r.returncode != 0:
         complain(gid, "axtChain", r)
-        return gid, "axtchain_failed", secs, 0, 0, None
+        return "axtchain_failed", 0, 0, None
     score, aligned, n = 0, 0, 0
     with open(mini) as fh:
         for line in fh:
@@ -244,17 +257,50 @@ def align_once(gid, d, lastz_args, linear_gap, timeout):
                 score = int(p[1])
             elif n == 1 and p[0].isdigit():
                 aligned += int(p[0])
-    return gid, "aligned" if n else "no_alignment", secs, score, aligned, mini if n else None
+    return "aligned" if n else "no_alignment", score, aligned, mini if n else None
 
 
-def run(a):
+def chain_given(job):
+    """One gap of --stage splice: its alignments are there already (axt is None when it has none)."""
+    gid, axt, t, q, mini, linear_gap, seeds = job
+    state, score, aligned, mini = chain_gap(gid, axt, t, q, mini, linear_gap) if axt else ("no_alignment", 0, 0, None)
+    return gid, state, "-", score, aligned, mini, seeds
+
+
+def split_axt(paths, d):
+    """One .axt per gap in d, from files whose records are named as the gaps: {gap: path}."""
+    out, cur, fh = {}, None, None
+    for path in paths:
+        with open(path) as axt:
+            for line in axt:
+                if line[:1].isdigit():
+                    gid = line.split(None, 2)[1]
+                    if gid != cur:
+                        if fh:
+                            fh.close()
+                        cur, out[gid] = gid, os.path.join(d, gid + ".axt")
+                        fh = open(out[gid], "a")
+                if fh:
+                    fh.write(line)
+    if fh:
+        fh.close()
+    return out
+
+
+def pool_map(function, jobs, workers):
+    if workers > 1 and len(jobs) > 1:
+        with multiprocessing.get_context("fork").Pool(min(workers, len(jobs))) as pool:
+            return pool.map(function, jobs, chunksize=1)
+    return [function(j) for j in jobs]
+
+
+def select(a, d):
+    """Steps 1 and 2; each gap's two records go to d. Returns (per-region rows, gaps as (id, gap, chain header))."""
     t_regions = read_regions(a.regions, a.known_regions, a.known_min)
     q_regions = read_regions(a.query_regions)
     chains, sides = scan(a.chain, t_regions, q_regions)
     table, picks = claim(chains, sides, a)
     del chains
-    d = os.path.abspath(a.workdir)
-    os.makedirs(d, exist_ok=True)
     width = len(str(max(len(picks) - 1, 0)))
     gaps = []
     for i, (g, h) in enumerate(picks):
@@ -270,21 +316,49 @@ def run(a):
                 qs = qs.translate(fill_gaps.COMP)[::-1]
             if len(ts) != g[2] - g[1] or len(qs) != g[4] - g[3]:
                 sys.exit("dense_fill: gap %s region length mismatch" % gid)
+            kind = "" if a.stage == "all" else "large" if is_large(g, a) else "normal"
             for side, seq in (("t", ts), ("q", qs)):
-                with open(os.path.join(d, "%s.%s.fa" % (gid, side)), "w") as fh:
+                with open(os.path.join(d, kind, "%s.%s.fa" % (gid, side)), "w") as fh:
                     fill_gaps.write_fasta(fh, gid, seq)
             tsv.write("%s\t%d\t%d\t%d\n" % (gid, g[0], g[2] - g[1], g[4] - g[3]))
-    del t_seqs, q_seqs
+    return table, gaps
+
+
+def run(a):
+    d = os.path.abspath(a.workdir)
+    os.makedirs(d, exist_ok=True)
+    if a.stage == "select":
+        for kind in ("normal", "large"):
+            os.makedirs(os.path.join(d, kind), exist_ok=True)
+        table, gaps = select(a, d)
+        with open(os.path.join(d, "plan.json"), "w") as fh:
+            json.dump({"regions": table, "gaps": gaps}, fh)
+        large = sum(is_large(g, a) for _, g, _ in gaps)
+        print("dense_fill: %d gaps to align, %d of them large" % (len(gaps), large), file=sys.stderr)
+        return
+    if a.stage == "splice":
+        with open(os.path.join(a.gaps, "plan.json")) as fh:
+            plan = json.load(fh)
+        table, gaps, given = plan["regions"], plan["gaps"], split_axt(a.axt, d)
+        jobs = []
+        for gid, _, _ in gaps:
+            kind = "large" if os.path.exists(os.path.join(a.gaps, "large", gid + ".t.fa")) else "normal"
+            t, q = (os.path.join(a.gaps, kind, gid + side) for side in (".t.fa", ".q.fa"))
+            jobs.append((gid, given.get(gid), t, q, os.path.join(d, gid + ".chain"), a.linear_gap,
+                         "exact" if kind == "large" else "normal"))
+        finish(a, os.path.join(a.gaps, "gaps.tsv"), table, gaps, pool_map(chain_given, jobs, a.workers))
+        return
+    table, gaps = select(a, d)
     # Largest gaps first (lastz time grows with t_len x q_len), so the longest one does not start last.
     order = sorted(gaps, key=lambda x: (-(x[1][2] - x[1][1]) * (x[1][4] - x[1][3]), x[0]))
     normal, exact = ("normal", a.lastz_args.split()), ("exact", a.large_lastz_args.split())
     jobs = [(gid, d, [exact] if is_large(g, a) else [normal, exact], a.linear_gap, a.timeout or None)
             for gid, g, _ in order]
-    if a.workers > 1 and len(jobs) > 1:
-        with multiprocessing.get_context("fork").Pool(min(a.workers, len(jobs))) as pool:
-            results = pool.map(align, jobs, chunksize=1)
-    else:
-        results = [align(j) for j in jobs]
+    finish(a, os.path.join(d, "gaps.tsv"), table, gaps, pool_map(align, jobs, a.workers))
+
+
+def finish(a, gaps_tsv, table, gaps, results):
+    """Step 4 and the report."""
     results.sort(key=lambda r: r[0])
     keep = []
     rep = {}
@@ -300,8 +374,7 @@ def run(a):
                 keep.append(mini)
         rep[gid] = (state, secs, score, aligned, density, seeds)
     # fill_gaps splice: the best (first) mini chain of a kept gap replaces its gap, nothing else changes.
-    fill_gaps.splice(argparse.Namespace(chain=a.chain, gaps=os.path.join(d, "gaps.tsv"), min_score=a.min_score,
-                                        out=a.out, mini=keep))
+    fill_gaps.splice(argparse.Namespace(chain=a.chain, gaps=gaps_tsv, min_score=a.min_score, out=a.out, mini=keep))
     with open(a.report, "w") as out:
         out.write("# regions: one line per region, those of the reference first\n")
         out.write("#region\tgenome\tchrom\tstart\tend\tchain_id\tchain_score\tstate\tgaps\tselected\ttoo_small\ttoo_large\tlarge\n")
@@ -375,6 +448,9 @@ def self_check():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--self-check", action="store_true")
+    ap.add_argument("--stage", choices=("all", "select", "splice"), default="all")
+    ap.add_argument("--gaps", help="--stage splice: the --workdir of --stage select")
+    ap.add_argument("--axt", nargs="*", default=[], help="--stage splice: the gaps' alignments")
     ap.add_argument("--chain")
     ap.add_argument("--t2bit")
     ap.add_argument("--q2bit")
@@ -401,10 +477,12 @@ def main():
     a = ap.parse_args()
     if a.self_check:
         return self_check()
-    for k in ("chain", "t2bit", "q2bit", "out", "report"):
+    needed = {"all": ("chain", "t2bit", "q2bit", "out", "report"), "select": ("chain", "t2bit", "q2bit"),
+              "splice": ("chain", "gaps", "out", "report")}
+    for k in needed[a.stage]:
         if not getattr(a, k):
             ap.error("--%s is required" % k.replace("_", "-"))
-    if not (a.regions or a.known_regions or a.query_regions):
+    if a.stage != "splice" and not (a.regions or a.known_regions or a.query_regions):
         ap.error("give --regions, --known-regions or --query-regions")
     run(a)
 

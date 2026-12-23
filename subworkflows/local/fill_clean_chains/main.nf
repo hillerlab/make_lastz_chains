@@ -12,12 +12,15 @@ Distributed under the terms of the Apache License, Version 2.0.
     1. CHAINTOOLS_SPLIT       — split merged chain into N parts
     2. REPEAT_FILLER          — fill gaps in each part in parallel
     3. CHAINTOOLS_MERGE       — merge filled parts
-       (--repeat_filler_engine hspz replaces 1-3 with FILL_CHAINS_HSPZ)
+       (--repeat_filler_engine hspz replaces 1-3 with FILL_CHAINS_HSPZ,
+       alignz, the default of --aligner alignz, with FILL_CHAINS_ALIGNZ)
        --force_array_masking: DENSE_FILL aligns the top-level chain gaps over
        the masked arrays (DENSE_WINDOWS' regions of both genomes and the
        --mask_reference_regions_bed intervals of 10 kb or more) and splices
        them in, then DENSE_FILL_SCORE rescores and DENSE_FILL_MERGE sorts by
-       score. A query without any such region goes straight to CHAINC
+       score. A query without any such region goes straight to CHAINC.
+       With --aligner alignz the gaps are aligned on the GPU: DENSE_FILL_SELECT,
+       ALIGNZ_DENSE_FILL and DENSE_FILL_SPLICE take DENSE_FILL's place
     4. CHAINC                — remove suspicious chains
     5. CHAINTOOLS_FILTER      — apply minimum score filter → final.chain.gz
 
@@ -30,14 +33,23 @@ Distributed under the terms of the Apache License, Version 2.0.
 
 include { REPEAT_FILLER     } from '../../../modules/local/repeat_filler/main'
 include { FILL_CHAINS_HSPZ  } from '../fill_chains_hspz/main'
+include { FILL_CHAINS_ALIGNZ } from '../fill_chains_alignz/main'
 include { CHAINC } from '../../../modules/local/chainc/main'
 include { CHAINTOOLS_SPLIT  } from '../../../modules/local/chaintools/split/main'
 include { CHAINTOOLS_SCORE  } from '../../../modules/local/chaintools/score/main'
 include { CHAINTOOLS_MERGE as CHAINTOOLS_MERGE_FILLED_CHAINS } from '../../../modules/local/chaintools/merge/main'
 include { CHAINTOOLS_FILTER as CHAINTOOLS_FILTER_CLEANED_CHAINS } from '../../../modules/local/chaintools/filter/main'
 include { DENSE_FILL        } from '../../../modules/local/dense_fill/main'
+include { DENSE_FILL_SELECT } from '../../../modules/local/dense_fill_select/main'
+include { ALIGNZ_DENSE_FILL } from '../../../modules/local/alignz/dense_fill/main'
+include { DENSE_FILL_SPLICE } from '../../../modules/local/dense_fill_splice/main'
 include { CHAINTOOLS_SCORE as DENSE_FILL_SCORE } from '../../../modules/local/chaintools/score/main'
 include { CHAINTOOLS_MERGE as DENSE_FILL_MERGE } from '../../../modules/local/chaintools/merge/main'
+
+// --repeat_filler_engine; not set: alignZ fills its own chains, lastz every other aligner's.
+def fillEngine() {
+    return params.repeat_filler_engine ?: (params.aligner == 'alignz' ? 'alignz' : 'lastz')
+}
 
 workflow FILL_CLEAN_CHAINS {
     take:
@@ -51,7 +63,15 @@ workflow FILL_CLEAN_CHAINS {
     ch_versions = Channel.empty()
 
     // ── Fill chains (optional) ──────────────────────────────────────────────
-    if (!params.skip_fill_chains.toString().toBoolean() && params.repeat_filler_engine == 'hspz') {
+    if (!params.skip_fill_chains.toString().toBoolean() && fillEngine() == 'alignz') {
+        FILL_CHAINS_ALIGNZ (
+            merged_chain,
+            reference_twobit,
+            query_genomes
+        )
+        ch_chain_for_clean = FILL_CHAINS_ALIGNZ.out.chain_gz
+        ch_versions = ch_versions.mix(FILL_CHAINS_ALIGNZ.out.versions)
+    } else if (!params.skip_fill_chains.toString().toBoolean() && fillEngine() == 'hspz') {
         FILL_CHAINS_HSPZ (
             merged_chain,
             reference_twobit,
@@ -151,15 +171,40 @@ workflow FILL_CLEAN_CHAINS {
                 twobit: twobit
             }
 
-        DENSE_FILL (
-            ch_dense.chain,
-            reference_twobit,
-            ch_dense.twobit,
-            params.chain_linear_gap,
-            known_regions
-        )
+        if (params.aligner == 'alignz') {
+            DENSE_FILL_SELECT (
+                ch_dense.chain,
+                reference_twobit,
+                ch_dense.twobit,
+                known_regions
+            )
+            ALIGNZ_DENSE_FILL ( DENSE_FILL_SELECT.out.gaps )
+            DENSE_FILL_SPLICE (
+                ch_by_arrays.fill
+                    .map { _q, meta, chain, _rbed, _qbed -> [ meta, chain ] }
+                    .join( DENSE_FILL_SELECT.out.gaps )
+                    .join( ALIGNZ_DENSE_FILL.out.axt ),
+                params.chain_linear_gap
+            )
+            ch_dense_filled = DENSE_FILL_SPLICE.out.chain
+            ch_versions = ch_versions.mix(
+                DENSE_FILL_SELECT.out.versions,
+                ALIGNZ_DENSE_FILL.out.versions,
+                DENSE_FILL_SPLICE.out.versions
+            )
+        } else {
+            DENSE_FILL (
+                ch_dense.chain,
+                reference_twobit,
+                ch_dense.twobit,
+                params.chain_linear_gap,
+                known_regions
+            )
+            ch_dense_filled = DENSE_FILL.out.chain
+            ch_versions = ch_versions.mix(DENSE_FILL.out.versions)
+        }
 
-        ch_dense_score = DENSE_FILL.out.chain
+        ch_dense_score = ch_dense_filled
             .map { meta, chain -> [ meta.query, meta, chain ] }
             .combine( query_genomes, by: 0 )
             .multiMap { _q, meta, chain, twobit, _sizes ->
@@ -179,7 +224,6 @@ workflow FILL_CLEAN_CHAINS {
 
         ch_chain_for_clean = DENSE_FILL_MERGE.out.chain_gz
             .mix( ch_by_arrays.skip.map { _q, meta, chain, _r, _qb -> [ meta, chain ] } )
-        ch_versions = ch_versions.mix(DENSE_FILL.out.versions)
         ch_versions = ch_versions.mix(DENSE_FILL_SCORE.out.versions)
         ch_versions = ch_versions.mix(DENSE_FILL_MERGE.out.versions)
     }

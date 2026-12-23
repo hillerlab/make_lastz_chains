@@ -42,7 +42,7 @@
                     "type": "string",
                     "default": "",
                     "format": "file-path",
-                    "description": "File with one query genome path per line (FASTA or .2bit; '#' and blank lines skipped, relative paths resolved against the file's directory). Replaces --query_genome/--query_name: every query shares one hspZ --query-list GPU batch (--aligner hspz, full run only), then runs its own chain building, filling and cleaning into <outdir>/<query>/. Queries are named after their files minus .gz and .fa/.fasta/.fna/.2bit.",
+                    "description": "File with one query genome path per line (FASTA or .2bit; '#' and blank lines skipped, relative paths resolved against the file's directory). Replaces --query_genome/--query_name: every query shares one hspZ --query-list GPU batch (--aligner hspz) or gets its own GPU task (--aligner alignz), then runs its own chain building, filling and cleaning into <outdir>/<query>/. Queries are named after their files minus .gz and .fa/.fasta/.fna/.2bit.",
                     "fa_icon": "fas fa-list"
                 },
                 "outdir": {
@@ -75,7 +75,7 @@
                 "dense_windows": {
                     "type": "string",
                     "default": "report",
-                    "description": "--aligner hspz and --from segments: look in hspZ's anchors for satellite arrays shared by both genomes before lastz extends them. Trigger: a 100 kb x 100 kb block with >= 100k anchors (hg38 x mm39 peaks at 13.6k); regions: 10 kb windows along each genome with >= 100k anchors, grown through >= 10k. report: warn and publish the regions (02_hspz/dense_windows/); filter: drop the anchors inside the regions and soft-mask them for chaining, fill and clean; fail: stop before lastz; off: skip. Without a trigger nothing changes. Recommended: filter for very close species.",
+                    "description": "--aligner hspz, --aligner alignz and --from segments: look in the anchors for satellite arrays shared by both genomes before they are extended. Trigger: a 100 kb x 100 kb block with >= 100k anchors (hg38 x mm39 peaks at 13.6k); regions: 10 kb windows along each genome with >= 100k anchors, grown through >= 10k. report: warn and publish the regions (02_hspz/dense_windows/ or 02_alignz/dense_windows/); filter: drop the anchors inside the regions and soft-mask them for chaining, fill and clean; fail: stop before the extension; off: skip. Without a trigger nothing changes. Recommended: filter for very close species.",
                     "enum": [
                         "report",
                         "filter",
@@ -114,27 +114,27 @@
                     "type": "integer",
                     "default": 100,
                     "minimum": 1,
-                    "description": "--repeat_filler_engine hspz: shards the chain gaps are cut into, one LASTZ_FILL task each. The result does not depend on it.",
+                    "description": "--repeat_filler_engine hspz and alignz: shards the chain gaps are cut into, one LASTZ_FILL task (hspz) or one axtChain call (alignz) each. The result does not depend on it.",
                     "fa_icon": "fas fa-th-large"
                 },
                 "mask_reference_regions_bed": {
                     "type": "string",
                     "format": "file-path",
                     "default": "",
-                    "description": "--aligner hspz and --from segments: BED of reference regions whose hspZ anchors are dropped before lastz in every --dense_windows mode (also off), triggered or not; chaining, fill and clean read the reference with them soft-masked. For satellite arrays whose anchors are too sparse to trigger --dense_windows while lastz extends each of them through megabases of soft-masked satellite (hs1 HSat3 on chr15 and chrY against elephants: 8 h lastz jobs). The dropped regions are published in 02_hspz/dense_windows/ as *.mask_reference.bed.",
+                    "description": "--aligner hspz and --from segments: BED of reference regions whose hspZ anchors are dropped before lastz in every --dense_windows mode (also off), triggered or not; chaining, fill and clean read the reference with them soft-masked. For satellite arrays whose anchors are too sparse to trigger --dense_windows while lastz extends each of them through megabases of soft-masked satellite (hs1 HSat3 on chr15 and chrY against elephants: 8 h lastz jobs). The dropped regions are published in 02_hspz/dense_windows/ as *.mask_reference.bed. With --aligner alignz the regions are soft-masked into the reference before seeding, as with --force_array_masking.",
                     "fa_icon": "fas fa-mask"
                 },
                 "force_array_masking": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Mask the satellite arrays, align without them, and fill them in at the end. The arrays DENSE_WINDOWS finds are dropped and soft-masked in both genomes (as with --dense_windows filter, whatever --dense_windows says), and --mask_reference_regions_bed is soft-masked before seeding. DENSE_FILL then aligns, unmasked, the gaps the top-level chains leave over those arrays (of the BED: intervals of 10 kb or more) and splices the best alignment into each. Off by default: the pipeline is unchanged.",
+                    "description": "Mask the satellite arrays, align without them, and fill them in at the end. The arrays DENSE_WINDOWS (with --aligner alignz: alignZ) finds are dropped and soft-masked in both genomes (as with --dense_windows filter, whatever --dense_windows says), and --mask_reference_regions_bed is soft-masked before seeding. DENSE_FILL then aligns, unmasked, the gaps the top-level chains leave over those arrays (of the BED: intervals of 10 kb or more) and splices the best alignment into each; with --aligner alignz they are aligned on the GPU. Off by default: the pipeline is unchanged.",
                     "fa_icon": "fas fa-mask"
                 },
                 "array_min_anchors": {
                     "type": "integer",
                     "default": 100000,
                     "minimum": 10,
-                    "description": "Anchors in a 100 kb x 100 kb block that make DENSE_WINDOWS report an array, and in a 10 kb window that start a region; windows with a tenth of it extend the region. Lower finds more, smaller arrays."
+                    "description": "Anchors in a 100 kb x 100 kb block that make DENSE_WINDOWS (or alignZ) report an array, and in a 10 kb window that start a region; windows with a tenth of it extend the region. Lower finds more, smaller arrays."
                 },
                 "lastz_segments_per_job": {
                     "type": "integer",
@@ -146,7 +146,7 @@
                 "save_psl": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Also publish the alignment PSL (02_lastz_psl/, 02_kegalign_psl/, 02_hspz/psl/, 03_psl/) as symlinks into the work directory. Nothing in the pipeline reads them back, and on close species they can reach hundreds of GB.",
+                    "description": "Also publish the alignment PSL (02_lastz_psl/, 02_kegalign_psl/, 02_hspz/psl/, 02_alignz/psl/, 03_psl/) as symlinks into the work directory. Nothing in the pipeline reads them back, and on close species they can reach hundreds of GB.",
                     "fa_icon": "fas fa-save"
                 },
                 "use_container": {
@@ -252,8 +252,8 @@
                 "aligner": {
                     "type": "string",
                     "default": "lastz",
-                    "enum": ["lastz", "kegalign", "hspz"],
-                    "description": "Alignment backend. 'lastz' runs CPU LASTZ over partitioned chunks. 'kegalign' runs KegAlign's GPU seeding/HSP-filtering stage followed by CPU LASTZ gapped extension; 'hspz' runs hspZ GPU seeding followed by per-partition CPU LASTZ gapped extension (LASTZ_SEGMENTED). Both GPU backends require -profile gpu (or zluda) and do their own partitioning (seq1_chunk / seq2_chunk / seq1_lap / seq2_lap are unused).",
+                    "enum": ["lastz", "kegalign", "hspz", "alignz"],
+                    "description": "Alignment backend. 'lastz' runs CPU LASTZ over partitioned chunks. 'kegalign' runs KegAlign's GPU seeding/HSP-filtering stage followed by CPU LASTZ gapped extension; 'hspz' runs hspZ GPU seeding followed by per-partition CPU LASTZ gapped extension (LASTZ_SEGMENTED). 'alignz' runs seeding and gapped extension on one GPU in one task (ALIGNZ), and by default also the gap filling and the array filling. The GPU backends require -profile gpu (or zluda) and do their own partitioning (seq1_chunk / seq2_chunk / seq1_lap / seq2_lap are unused).",
                     "fa_icon": "fas fa-microchip"
                 },
                 "kegalign_executor": {
@@ -359,9 +359,8 @@
                 },
                 "repeat_filler_engine": {
                     "type": "string",
-                    "default": "lastz",
-                    "enum": ["lastz", "hspz"],
-                    "description": "Fill engine. 'lastz' runs RepeatFiller (one lastz + axtChain per chain gap). 'hspz' writes every fillable gap as a record pair, seeds all of them on the GPU with hspZ --paired (>= 0.0.6, K = fill_lastz_k), extends from those anchors with lastz (L = fill_lastz_l) and chains per shard with axtChain on the shard FASTAs; gaps, not chains, are split over num_fill_jobs shards. Needs -profile gpu or zluda; works with any aligner.",
+                    "enum": ["lastz", "hspz", "alignz"],
+                    "description": "Fill engine; not set: 'alignz' with --aligner alignz, 'lastz' with the others. 'lastz' runs RepeatFiller (one lastz + axtChain per chain gap). 'hspz' writes every fillable gap as a record pair, seeds all of them on the GPU with hspZ --paired (>= 0.0.6, K = fill_lastz_k), extends from those anchors with lastz (L = fill_lastz_l) and chains per shard with axtChain on the shard FASTAs; gaps, not chains, are split over fill_hspz_shards shards. 'alignz' does the same with the seeding and the extension in one GPU task. hspz and alignz need -profile gpu or zluda; each works with any aligner.",
                     "fa_icon": "fas fa-microchip"
                 },
                 "skip_fill_unmask": {

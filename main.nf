@@ -68,17 +68,19 @@ def showHelp() {
         --reference_genome   PATH    Reference genome file (FASTA or .2bit)
         --query_genome       PATH    Query genome file (FASTA or .2bit)
 
-    Many queries, one reference (--aligner hspz only, full run only):
+    Many queries, one reference (--aligner hspz or alignz, full run only):
         --array              PATH    File with one query genome path per line; replaces
                                      --query_genome/--query_name. All queries share ONE
-                                     hspZ --query-list GPU batch, then each runs its own
-                                     chain/fill/clean steps into <outdir>/<query>/.
+                                     hspZ --query-list GPU batch (alignz: one GPU task
+                                     each), then each runs its own chain/fill/clean steps
+                                     into <outdir>/<query>/.
                                      Queries are named after their files.
 
     Optional parameters (common):
         --outdir              PATH    Output directory [default: ./results]
-        --aligner             STR     Alignment backend: lastz|kegalign|hspz [default: lastz]
-                                      kegalign is GPU-only — add -profile gpu
+        --aligner             STR     Alignment backend: lastz|kegalign|hspz|alignz [default: lastz]
+                                      all but lastz are GPU-only — add -profile gpu
+                                      alignz = alignment, fill and array fill on one GPU
         --kegalign_executor   STR     KegAlign CPU stage: batched|distributed [default: batched]
                                       distributed = one Nextflow task per KegAlign partition
         --kegalign_mps_workers INT    Concurrent KegAlign instances on the one allocated
@@ -96,9 +98,11 @@ def showHelp() {
         --lastz_l             INT     LASTZ L = --gappedthresh, gapped alignment threshold [default: 3000]
         --min_chain_score     INT     Minimum chain score [default: 1000]
         --chain_linear_gap    STR     linearGap model: loose|medium [default: loose]
+        --repeat_filler_engine STR    Gap filling: lastz|hspz|alignz [default: alignz with
+                                      --aligner alignz, else lastz]
         --skip_fill_chains            Skip the fill-chains step
-        --force_array_masking         Mask the satellite arrays both genomes share (found in
-                                      hspZ's anchors, plus --mask_reference_regions_bed), align
+        --force_array_masking         Mask the satellite arrays both genomes share (found in the
+                                      hspz/alignz anchors, plus --mask_reference_regions_bed), align
                                       without them, then align the top-level chain's gaps over
                                       them unmasked and splice those in [default: off]
         --array_min_anchors   INT     Anchors in a 100 kb x 100 kb block that make it an array
@@ -113,7 +117,7 @@ def showHelp() {
         apptainer   Use Apptainer containers
         singularity Use Singularity containers
         docker      Use Docker containers
-        gpu         Expose host GPUs to containers (required by --aligner kegalign)
+        gpu         Expose host GPUs to containers (required by --aligner kegalign, hspz, alignz)
         zluda       Local dev on an AMD GPU via ZLUDA: runs the KegAlign stages
                     natively (see assets/tests/ci/zluda_setup.sh), rest in containers
         test        Run with bundled test data
@@ -135,7 +139,7 @@ def showVersion() {
 */
 
 include { MAKE_LASTZ_CHAINS as CHAINS } from './workflows/make_lastz_chains'
-include { FILL_CLEAN_CHAINS } from './subworkflows/local/fill_clean_chains/main'
+include { FILL_CLEAN_CHAINS; fillEngine } from './subworkflows/local/fill_clean_chains/main'
 include { CHAINC } from './modules/local/chainc/main'
 include { CHAINTOOLS_FILTER as CHAINTOOLS_FILTER_CLEANED_CHAINS } from './modules/local/chaintools/filter/main'
 include { PREPARE_GENOMES as PREPARE_REFERENCE_GENOME } from './subworkflows/local/prepare_genomes/main'
@@ -157,15 +161,15 @@ def validateAligner() {
     // Returns error strings; the KegAlign backend is GPU-only by design — a
     // silent fallback to CPU LASTZ would hide a misconfigured runtime.
     def errors = []
-    if (!(['lastz', 'kegalign', 'hspz'].contains(params.aligner))) {
-        errors << "  --aligner must be 'lastz' or 'kegalign' or 'hspz' (got '${params.aligner}')"
+    if (!(['lastz', 'kegalign', 'hspz', 'alignz'].contains(params.aligner))) {
+        errors << "  --aligner must be 'lastz', 'kegalign', 'hspz' or 'alignz' (got '${params.aligner}')"
     }
     else if (params.aligner == 'kegalign' && !(['gpu', 'zluda'].intersect(workflow.profile.tokenize(',')))) {
         errors << "  --aligner kegalign requires the gpu or zluda profile (e.g. -profile docker,gpu/zluda or apptainer,gpu/zluda)."
         errors << "  Clusters that grant GPU access through their own config should still include -profile gpu."
     } 
-    else if (params.aligner == 'hspz' && !(['gpu', 'zluda'].intersect(workflow.profile.tokenize(',')))) {
-        errors << "  --aligner hspz requires the gpu or zluda profile (e.g. -profile docker,gpu or docker,zluda)."
+    else if (params.aligner in ['hspz', 'alignz'] && !(['gpu', 'zluda'].intersect(workflow.profile.tokenize(',')))) {
+        errors << "  --aligner ${params.aligner} requires the gpu or zluda profile (e.g. -profile docker,gpu or docker,zluda)."
         errors << "  Clusters that grant GPU access through their own config should still include -profile gpu or zluda."
     }
 
@@ -213,8 +217,8 @@ def validateArray() {
     def errors = []
     if (params.query_genome || params.query_name)
         errors << "  --array replaces --query_genome/--query_name (queries are named after their files)"
-    if (params.aligner != 'hspz')
-        errors << "  --array runs every query through one hspZ --query-list batch: it needs --aligner hspz"
+    if (!(params.aligner in ['hspz', 'alignz']))
+        errors << "  --array needs --aligner hspz (all queries in one hspZ --query-list batch) or alignz (one GPU task each)"
     if (params.annotation && params.annotation_side == 'query')
         errors << "  --array: --annotation_side query cannot describe several query species"
     // A bare --array (or --array '') arrives as Boolean true, not a path.
@@ -234,19 +238,20 @@ def validateArray() {
     return errors
 }
 
-// --repeat_filler_engine: lastz (RepeatFiller, default) or hspz (GPU seeding of
-// every gap through hspZ --paired). hspz is GPU-only for the same reason the
-// GPU aligners are: a silent CPU fallback would hide a misconfigured runtime.
-// Any --aligner works with either engine.
+// --repeat_filler_engine: lastz (RepeatFiller), hspz (GPU seeding of every gap
+// through hspZ --paired) or alignz (GPU seeding and extension); fillEngine() has
+// the default. hspz and alignz are GPU-only for the same reason the GPU aligners
+// are: a silent CPU fallback would hide a misconfigured runtime. Any --aligner
+// works with any engine.
 def validateFillEngine(boolean requireFill = true) {
     def errors = []
-    if (!(['lastz', 'hspz'].contains(params.repeat_filler_engine))) {
-        errors << "  --repeat_filler_engine must be 'lastz' or 'hspz' (got '${params.repeat_filler_engine}')"
+    if (!(['lastz', 'hspz', 'alignz'].contains(fillEngine()))) {
+        errors << "  --repeat_filler_engine must be 'lastz', 'hspz' or 'alignz' (got '${params.repeat_filler_engine}')"
     }
-    else if (requireFill && params.repeat_filler_engine == 'hspz' && !params.skip_fill_chains.toString().toBoolean()
+    else if (requireFill && fillEngine() != 'lastz' && !params.skip_fill_chains.toString().toBoolean()
              && params.from != 'clean_chains'
              && !(['gpu', 'zluda'].intersect(workflow.profile.tokenize(',')))) {
-        errors << "  --repeat_filler_engine hspz requires the gpu or zluda profile (e.g. -profile docker,gpu or docker,zluda)."
+        errors << "  --repeat_filler_engine ${fillEngine()} requires the gpu or zluda profile (e.g. -profile docker,gpu or docker,zluda)."
     }
     errors.addAll(validateArrayMasking())
     return errors
@@ -265,21 +270,25 @@ def validateArrayMasking() {
         errors << "  --force_array_masking filters the arrays it finds; it cannot be used with --dense_windows fail"
     if (params.from == 'clean_chains')
         errors << "  --force_array_masking has no effect with --from clean_chains (the fill is before it); use --from fill_chains"
-    if (!params.from && params.aligner != 'hspz' && !params.mask_reference_regions_bed)
-        errors << "  --force_array_masking finds arrays in hspZ's anchors: with --aligner ${params.aligner} give the known ones in --mask_reference_regions_bed"
+    if (params.from && params.aligner == 'alignz' && !(['gpu', 'zluda'].intersect(workflow.profile.tokenize(','))))
+        errors << "  --force_array_masking with --aligner alignz aligns the arrays on the GPU: it requires the gpu or zluda profile"
+    if (!params.from && !(params.aligner in ['hspz', 'alignz']) && !params.mask_reference_regions_bed)
+        errors << "  --force_array_masking finds arrays in the anchors of hspZ or alignZ: with --aligner ${params.aligner} give the known ones in --mask_reference_regions_bed"
     if (params.from in ['fill_chains', 'chain_antirepeat'] && !params.mask_reference_regions_bed && !foundArrays())
         errors << "  --force_array_masking --from ${params.from}: no arrays to fill. Give --mask_reference_regions_bed, or the outdir of " +
-                  "the run whose DENSE_WINDOWS found some (02_hspz/dense_windows/)"
+                  "the run that found some (02_hspz/dense_windows/ or 02_alignz/dense_windows/)"
     return errors
 }
 
-// --from fill_chains / chain_antirepeat: the BEDs DENSE_WINDOWS wrote to this
-// outdir in the run being resumed, [ reference BED, query BED ], or null.
+// --from fill_chains / chain_antirepeat: the BEDs of the arrays found by the run
+// being resumed (DENSE_WINDOWS or alignZ, in this outdir), [ reference BED,
+// query BED ], or null.
 def foundArrays() {
-    def beds = ['reference', 'query'].collect { side ->
-        file("${params.outdir}/02_hspz/dense_windows/${params.reference_name}.${params.query_name}.${side}.bed")
-    }
-    return beds.every { it.exists() } ? beds : null
+    return ['02_hspz', '02_alignz'].collect { step ->
+        ['reference', 'query'].collect { side ->
+            file("${params.outdir}/${step}/dense_windows/${params.reference_name}.${params.query_name}.${side}.bed")
+        }
+    }.find { beds -> beds.every { it.exists() } }
 }
 
 // The same as FILL_CLEAN_CHAINS' array_regions input.
@@ -289,8 +298,8 @@ def foundArraysChannel() {
     return beds ? Channel.of( [ params.query_name.toString(), beds[0], beds[1] ] ) : Channel.empty()
 }
 
-// --dense_windows: satellite arrays shared by both genomes, found in the hspZ
-// anchors before lastz extends them (hspz backend and FROM_SEGMENTS only).
+// --dense_windows: satellite arrays shared by both genomes, found in the anchors
+// before they are extended (hspz and alignz backends and FROM_SEGMENTS only).
 def validateDenseWindows() {
     def modes = ['off', 'report', 'filter', 'fail']
     return modes.contains(params.dense_windows.toString()) ? [] :
@@ -444,6 +453,12 @@ workflow FULL_RUN {
     // [ name, genome ] per query: the --query_name/--query_genome pair, or every --array line
     def queries = params.array ? arrayQueries() : [ [ params.query_name, params.query_genome ] ]
 
+    // What hspz and alignz do about satellite arrays, for the log
+    def finds_arrays = params.aligner in ['hspz', 'alignz']
+    def arrays = (params.force_array_masking.toString().toBoolean() ? ', arrays masked and dense-filled' :
+                  params.dense_windows.toString() == 'report' ? '' : ", dense windows: ${params.dense_windows}") +
+        (params.mask_reference_regions_bed ? ", masked reference regions: ${file(params.mask_reference_regions_bed.toString()).name}" : '')
+
     log.info """
     > make_lastz_chains v${workflow.manifest.version}
     > Portable solution to generate genome alignment chains using lastz
@@ -453,10 +468,10 @@ workflow FULL_RUN {
     Github:  ${workflow.manifest.homePage}
 
       Reference : ${params.reference_name}  (${params.reference_genome})
-      Query  : ${params.array ? "${queries.size()} queries from ${params.array} (one hspZ --query-list batch)" : "${params.query_name}   (${params.query_genome})"}
-      Aligner: ${params.aligner}${params.aligner == 'kegalign' ? " (${params.kegalign_executor}${(params.kegalign_mps_workers as int) > 1 ? ", MPS x${params.kegalign_mps_workers}" : ''})" : ''}${params.aligner == 'hspz' ? " (${params.hspz_gpus} GPU${params.hspz_gpus.toString() == '1' ? '' : 's'}${params.force_array_masking.toString().toBoolean() ? ', arrays masked and dense-filled' : params.dense_windows.toString() == 'report' ? '' : ", dense windows: ${params.dense_windows}"}${params.mask_reference_regions_bed ? ", masked reference regions: ${file(params.mask_reference_regions_bed.toString()).name}" : ''}${(params.lastz_segments_per_job as int) > 1 ? ", ${params.lastz_segments_per_job} segments files per lastz job" : ''})" : ''}${params.aligner == 'lastz' && params.window_masking_recovery.toString().toBoolean() ? ' (window-masking recovery)' : ''}
+      Query  : ${params.array ? "${queries.size()} queries from ${params.array} (${params.aligner == 'hspz' ? 'one hspZ --query-list batch' : 'one GPU task each'})" : "${params.query_name}   (${params.query_genome})"}
+      Aligner: ${params.aligner}${params.aligner == 'kegalign' ? " (${params.kegalign_executor}${(params.kegalign_mps_workers as int) > 1 ? ", MPS x${params.kegalign_mps_workers}" : ''})" : ''}${params.aligner == 'hspz' ? " (${params.hspz_gpus} GPU${params.hspz_gpus.toString() == '1' ? '' : 's'}${arrays}${(params.lastz_segments_per_job as int) > 1 ? ", ${params.lastz_segments_per_job} segments files per lastz job" : ''})" : ''}${params.aligner == 'alignz' ? " (1 GPU${arrays})" : ''}${params.aligner == 'lastz' && params.window_masking_recovery.toString().toBoolean() ? ' (window-masking recovery)' : ''}
       Outdir : ${params.outdir}${params.dust_masking.toString().toBoolean() ? "\n      DUST   : low-complexity tracts >= ${params.dust_min_tract} bp soft-masked into both genomes (--dust_masking)" : ''}${params.reference_cache_dir ? "\n      Cache  : ${params.reference_cache_dir} (--reference_cache_dir)" : ''}
-      Fill   : ${params.skip_fill_chains.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
+      Fill   : ${params.skip_fill_chains.toString().toBoolean() ? 'SKIPPED' : "enabled (${fillEngine()})"}
       Clean  : ${params.skip_clean_chain.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
       Profile: ${workflow.profile}
     """.stripIndent()
@@ -464,11 +479,11 @@ workflow FULL_RUN {
     if (params.window_masking_recovery.toString().toBoolean() && params.aligner != 'lastz') {
         log.warn "--window_masking_recovery applies to --aligner lastz only; it is ignored with --aligner ${params.aligner}"
     }
-    if (!(params.dense_windows.toString() in ['report', 'off']) && params.aligner != 'hspz') {
-        log.warn "--dense_windows applies to --aligner hspz (and --from segments) only; it is ignored with --aligner ${params.aligner}"
+    if (!(params.dense_windows.toString() in ['report', 'off']) && !finds_arrays) {
+        log.warn "--dense_windows applies to --aligner hspz and alignz (and --from segments) only; it is ignored with --aligner ${params.aligner}"
     }
-    if (params.mask_reference_regions_bed && params.aligner != 'hspz' && !params.force_array_masking.toString().toBoolean()) {
-        log.warn "--mask_reference_regions_bed applies to --aligner hspz (and --from segments) only; it is ignored with --aligner ${params.aligner}"
+    if (params.mask_reference_regions_bed && !finds_arrays && !params.force_array_masking.toString().toBoolean()) {
+        log.warn "--mask_reference_regions_bed applies to --aligner hspz and alignz (and --from segments) only; it is ignored with --aligner ${params.aligner}"
     }
 
     CHAINS(

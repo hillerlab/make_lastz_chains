@@ -10,9 +10,11 @@ Distributed under the terms of the Apache License, Version 2.0.
     Steps:
     0. Validate required parameters
     1. Prepare reference and query genomes (FASTA→2bit if needed, chrom.sizes)
-    2. Alignment, either backend (--aligner):
+    2. Alignment, one backend (--aligner):
          lastz    — partition → LASTZ N×K → PSL files
          kegalign — GPU seeding → batched CPU LASTZ → AXT+ → PSL
+         hspz     — GPU seeding → batched CPU LASTZ → PSL
+         alignz   — GPU seeding and extension → PSL, no CPU tasks
     3. Chain building (sort → bundle → axtChain → merge)
     4. Fill chains (optional)
     5. Clean chains (optional)
@@ -24,6 +26,7 @@ include { PREPARE_GENOMES as PREPARE_QUERY_GENOME } from '../subworkflows/local/
 include { LASTZ_ALIGNMENT    } from '../subworkflows/local/lastz_alignment/main'
 include { KEGALIGN_ALIGNMENT } from '../subworkflows/local/kegalign_alignment/main'
 include { HSPZ_ALIGNMENT     } from '../subworkflows/local/hspz_alignment/main'
+include { ALIGNZ_ALIGNMENT   } from '../subworkflows/local/alignz_alignment/main'
 include { CHAIN_BUILD        } from '../subworkflows/local/chain_build/main'
 include { FILL_CLEAN_CHAINS  } from '../subworkflows/local/fill_clean_chains/main'
 
@@ -41,12 +44,15 @@ workflow MAKE_LASTZ_CHAINS {
     // Per-chromosome FASTA extraction feeds LASTZ_ALIGNMENT (per-partition
     // tasks) and the hspZ CPU extension stage (LASTZ_SEGMENTED) — both read
     // v1 .2bit through those FASTAs. KegAlign gets one whole-genome FASTA
-    // from TWO_BIT_TO_FA instead, so skip it for that backend.
+    // from TWO_BIT_TO_FA instead and alignZ reads the .2bit, so skip it for them.
     def extract_chroms = params.aligner in ['lastz', 'hspz']
 
     // --force_array_masking: known arrays (--mask_reference_regions_bed) are
     // soft-masked before seeding, so they never fill the aligner's output.
-    def premask_bed = params.force_array_masking.toString().toBoolean() && params.mask_reference_regions_bed ?
+    // alignZ always takes them this way: its anchors stay on the card, so
+    // DENSE_WINDOWS cannot drop them afterwards.
+    def premask = params.force_array_masking.toString().toBoolean() || params.aligner == 'alignz'
+    def premask_bed = premask && params.mask_reference_regions_bed ?
         file(params.mask_reference_regions_bed, checkIfExists: true) : []
 
     PREPARE_REFERENCE_GENOME (
@@ -76,7 +82,7 @@ workflow MAKE_LASTZ_CHAINS {
     query_chroms_dir  = PREPARE_QUERY_GENOME.out.chroms_dir
 
     // The genomes chaining, fill and clean read: the prepared ones, unless the
-    // lastz backend's --window_masking_recovery or the hspz backend's
+    // lastz backend's --window_masking_recovery or the hspz and alignz backends'
     // --dense_windows filter / --force_array_masking replaced them with masked ones.
     ch_chain_reference = reference_prepared.map { _n, tb, _cs -> tb }.first()
     ch_chain_query     = query_prepared
@@ -98,6 +104,20 @@ workflow MAKE_LASTZ_CHAINS {
         ch_chain_reference = HSPZ_ALIGNMENT.out.chain_reference_twobit
         ch_chain_query     = HSPZ_ALIGNMENT.out.chain_query_prepared
         ch_array_regions   = HSPZ_ALIGNMENT.out.array_regions
+    }
+    else if (params.aligner == 'alignz') {
+        ALIGNZ_ALIGNMENT (
+            reference_prepared,
+            query_prepared
+        )
+        // one PSL per reference chromosome: no PSLTOOLS_SPLIT pass
+        ch_alignment_psl = Channel.empty()
+        ch_psl_by_chrom  = ALIGNZ_ALIGNMENT.out.psl_by_chrom
+        ch_versions      = ch_versions.mix(ALIGNZ_ALIGNMENT.out.versions)
+        // --dense_windows filter: the genomes with the arrays soft-masked
+        ch_chain_reference = ALIGNZ_ALIGNMENT.out.chain_reference_twobit
+        ch_chain_query     = ALIGNZ_ALIGNMENT.out.chain_query_prepared
+        ch_array_regions   = ALIGNZ_ALIGNMENT.out.array_regions
     }
     else if (params.aligner == 'kegalign') {
         KEGALIGN_ALIGNMENT (
