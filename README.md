@@ -100,7 +100,7 @@ nextflow run main.nf -params-file params.json -profile docker \
 
 Command-line parameters override matching values from `params.json`; all other parameters continue to come from the file.
 
-Many query genomes against one reference (`--aligner hspz` only): list one query genome per line and pass the list with `--array` instead of `--query_genome`/`--query_name`. Without `--array` nothing changes.
+Many query genomes against one reference (`--aligner hspz` or `alignz`): list one query genome per line and pass the list with `--array` instead of `--query_genome`/`--query_name`. Without `--array` nothing changes.
 
 ```bash
 # queries.txt — one FASTA or .2bit path per line; '#' and blank lines are skipped
@@ -112,10 +112,10 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner hspz
     --array queries.txt --outdir results
 ```
 
-- **One GPU stage.** All queries share a single hspZ `--query-list` batch. Each reference bin is built once for the whole list, and every query's segments are byte-identical to its own single run.
-- **One bubble per query.** Each query then runs its own LASTZ extension, chain building, filling and cleaning, and publishes into `results/<query>/`. Its final chain is `results/<query>/07_final/<reference>.<query>.allfilled.chain.gz`.
+- **One GPU stage.** With `hspz`, all queries share a single hspZ `--query-list` batch. Each reference bin is built once for the whole list, and every query's segments are byte-identical to its own single run. With `alignz`, each query is a GPU task of its own.
+- **One bubble per query.** Each query then runs its own extension, chain building, filling and cleaning, and publishes into `results/<query>/`. Its final chain is `results/<query>/07_final/<reference>.<query>.allfilled.chain.gz`.
 - **Naming.** Queries are named after their files, without `.gz` and `.fa`/`.fasta`/`.fna`/`.2bit`, so file names must be unique.
-- **Limits.** Full runs only (no `--from`). The GPU task holds every query in host RAM, and a failing query stops the run. The GPU gain is largest for many small queries; for whole genomes it is under 1%. With `--dense_windows filter`, reference regions found for any triggered query are unioned and soft-masked into the shared reference used downstream for the whole batch.
+- **Limits.** Full runs only (no `--from`). The hspZ task holds every query in host RAM, and a failing query stops the run. Its GPU gain is largest for many small queries; for whole genomes it is under 1%. With `--dense_windows filter`, reference regions found for any triggered query are unioned and soft-masked into the shared reference used downstream for the whole batch.
 
 Resume runs from checkpoints [segments, chain_antirepeat, fill_chains, clean_chains]:
 ```bash
@@ -164,7 +164,7 @@ LASTZ, AXT_CHAIN, REPEAT_FILLER and LASTZ_FILL run as SLURM job arrays. Partitio
 </details>
 
 > [!TIP]
-> For GPU aligners (`hspz`, `kegalign`), repeat/satellite masking, gap filling, checkpoints, SLURM configuration, and the full parameter reference, see the [documentation](./assets/docs/README.md).
+> For GPU aligners (`hspz`, `alignz`, `kegalign`), repeat/satellite masking, gap filling, checkpoints, SLURM configuration, and the full parameter reference, see the [documentation](./assets/docs/README.md).
 
 ---
 
@@ -181,6 +181,9 @@ results/
 ├─── • segments/         *.segments         ← checkpoint for --from segments, --save_segments only
 ├─── • dense_windows/    *.dense_windows.tsv, regions *.bed  ← --dense_windows, --mask_reference_regions_bed; *.dense.2bit with filter
 ├─── • psl/              <chrom>/*.psl.gz   ← --save_psl only
+├── 02_alignz/                              ← --aligner alignz
+├─── • dense_windows/    *.dense_windows.tsv, regions *.bed  ← --dense_windows; *.dense.2bit with filter
+├─── • psl/              <chrom>.psl        ← --save_psl only
 ├── 03_psl/              *.psl              ← per-chr psl files (lastz, kegalign), --save_psl only
 ├── 04_axtchain/         *.chain            ← checkpoint for --from chain_antirepeat
 ├─── • chain_antirepeat/ *.clean.chain

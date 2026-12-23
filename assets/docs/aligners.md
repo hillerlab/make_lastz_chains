@@ -2,9 +2,9 @@
 
 Genome alignment happens in two steps:
 1. **Seeding (anchor finding):** Scan both genomes for short, high-scoring gap-free matches (*anchors* or *HSPs*). This is the most compute-heavy step.
-2. **Gapped extension:** Grow each anchor into a full alignment allowing insertions and deletions, using `lastz`.
+2. **Gapped extension:** Grow each anchor into a full alignment allowing insertions and deletions, using `lastz` — or, with `alignz`, the GPU.
 
-`--aligner` chooses which backend runs these steps. Everything after alignment (chain building, gap filling, cleaning, and stats) is identical across all three backends.
+`--aligner` chooses which backend runs these steps. Everything after alignment (chain building, gap filling, cleaning, and stats) is the same for all backends, except that `alignz` also aligns the gaps of the fill steps.
 
 ## Quick Comparison
 
@@ -12,10 +12,11 @@ Genome alignment happens in two steps:
 |---|---|---|---|---|
 | `lastz` *(default)* | CPU only | Clusters without GPUs; baseline runs | No | Yes |
 | `hspz` | NVIDIA GPU (seeding) + CPU (`lastz`) | Fast whole-genome runs; many queries; close species | Yes | Yes |
+| `alignz` | NVIDIA GPU (seeding and extension) | Fastest whole-genome runs; no `lastz` jobs at all | Yes | Yes |
 | `kegalign` | NVIDIA GPU (seeding) + CPU (`lastz`) | GPU clusters running KegAlign | No | Reference yes; query capped at ~6 GB |
 
 > [!IMPORTANT]
-> `hspz` and `kegalign` require `-profile ...,gpu` (or `zluda`), with the container engine first (`docker,gpu`, not `gpu,docker`). If you forget the GPU profile, the pipeline stops at startup instead of silently falling back to CPU `lastz`.
+> `hspz`, `alignz` and `kegalign` require `-profile ...,gpu` (or `zluda`), with the container engine first (`docker,gpu`, not `gpu,docker`). If you forget the GPU profile, the pipeline stops at startup instead of silently falling back to CPU `lastz`.
 
 ---
 
@@ -53,7 +54,31 @@ Key options:
 
 ---
 
-## 3. `kegalign` (GPU seeding + CPU `lastz`)
+## 3. `alignz` (the whole alignment on one GPU)
+
+`alignZ` finds the anchors like `hspZ` and extends them on the same GPU, inside one program. It writes the alignments directly as PSL per reference chromosome, so there are no `.segments` files and no `lastz` jobs. It also aligns the gaps of the two fill steps.
+
+```bash
+nextflow run main.nf -params-file params.json -profile docker,gpu --aligner alignz
+```
+
+| Step | `hspz` | `alignz` |
+|---|---|---|
+| Alignment | `HSPZ` (GPU), then `LASTZ_SEGMENTED` (CPU) per partition | `ALIGNZ` (GPU) |
+| Satellite arrays | `DENSE_WINDOWS` reads the `.segments` files | inside `ALIGNZ`, before the anchors are extended |
+| Gap filling | `HSPZ_FILL` (GPU), then `LASTZ_FILL` (CPU) | `ALIGNZ_FILL` (GPU) |
+| Array filling (`--force_array_masking`) | `DENSE_FILL`: one `lastz` per gap (CPU) | `ALIGNZ_DENSE_FILL` (GPU) |
+
+- **Same alignments.** `alignZ` reproduces the anchors of `hspZ` and the gapped alignments of `lastz` 1.04.60 base by base, for the same thresholds. It is not a faster approximation.
+- **One GPU.** Each `alignZ` task asks for one GPU, 16 CPUs and 100 GB of memory (`conf/alignz.config`). It fits its plan to the card: whole mammalian genomes need about 8 GB of card memory, and a larger card is faster.
+- **The gaps of the fill** go to `alignz` as well, unless `--repeat_filler_engine` says otherwise ([Gap Filling](fill-and-clean.md#choosing-the-fill-engine---repeat_filler_engine)).
+- **`--array FILE`** works. Each query gets its own GPU task, so queries run side by side when several GPUs are free.
+- **`--dense_windows`, `--mask_reference_regions_bed` and `--force_array_masking`** work as with `hspz` ([Close Species & Repeat Masking](close-species-and-masking.md)); the results are in `02_alignz/dense_windows/`.
+- There are no segments, so `--save_segments` and `--from segments` do not apply. `--save_psl` publishes `02_alignz/psl/`.
+
+---
+
+## 4. `kegalign` (GPU seeding + CPU `lastz`)
 
 Runs [KegAlign](https://github.com/galaxyproject/KegAlign) on the GPU to package anchors into a compressed archive ("keg"), then releases the GPU and runs CPU `lastz` extension.
 
@@ -88,11 +113,11 @@ nextflow run main.nf -params-file params.json -profile docker,gpu \
 
 ## Shared LASTZ Scoring Thresholds
 
-All three backends share the same four LASTZ scoring thresholds:
+All backends share the same four LASTZ scoring thresholds:
 
 | Parameter | Default | LASTZ flag | Plain meaning |
 |---|---|---|---|
-| `--lastz_k` | `2400` | `K` / `--hspthresh` | Minimum score for an ungapped anchor (passed to `hspZ`, `kegalign`, and `lastz`) |
+| `--lastz_k` | `2400` | `K` / `--hspthresh` | Minimum score for an ungapped anchor (passed to `hspZ`, `alignZ`, `kegalign`, and `lastz`) |
 | `--lastz_l` | `3000` | `L` / `--gappedthresh` | Minimum score to keep a gapped alignment |
 | `--lastz_h` | `2000` | `H` / `--inner` | Minimum score for secondary matches found inside alignment gaps (*interpolation*) |
 | `--lastz_y` | `9400` | `Y` / `--ydrop` | Stop extending an alignment once its score drops this far below its peak |
@@ -107,6 +132,7 @@ Standard `.2bit` files (**v0**) use 32-bit internal pointers and fail above ~4 G
 Because `lastz` cannot read v1 `.2bit` files directly, the pipeline handles them automatically:
 
 - **`lastz` and `hspz`:** `EXTRACT_CHROMS` pre-extracts chromosomes once into FASTA files, which alignment tasks read via symlinks. Downstream tools (`axtChain`, `chaintools`, `chainc >= 0.0.3`) read v1 `.2bit` natively.
+- **`alignz`:** Reads v1 `.2bit` files directly.
 - **`kegalign`:** Skips `.2bit` creation and rewrites CPU commands to per-block FASTAs (`rewrite_keg_commands.py`). Note that KegAlign's GPU memory limit hard-caps **query** genomes at ~6 GB; larger queries fail fast and recommend `lastz` or `hspz`.
 - **`--force_long_2bit true`:** Debug flag to force the v1 `.2bit` code path on small test genomes.
 
@@ -116,12 +142,15 @@ Because `lastz` cannot read v1 `.2bit` files directly, the pipeline handles them
 
 **ZLUDA** is a compatibility layer that translates NVIDIA CUDA calls so they run on AMD GPUs for local development and testing.
 
-1. Run `bash assets/tests/ci/zluda_setup.sh` once to build the local ZLUDA wrapper directory (default `~/.cache/make_lastz_chains/zluda`).
+1. For `hspz` and `kegalign`, run `bash assets/tests/ci/zluda_setup.sh` once to build the local ZLUDA wrapper directory (default `~/.cache/make_lastz_chains/zluda`).
 2. Add `,zluda` after `gpu` (or instead of `gpu`) in `-profile`:
 
 ```bash
 nextflow run main.nf -params-file params.json -profile docker,zluda --aligner hspz
+nextflow run main.nf -params-file params.json -profile docker,zluda --aligner alignz
 nextflow run main.nf -params-file params.json -profile docker,gpu,zluda --aligner kegalign
 ```
+
+`alignz` needs no setup: its image `ghcr.io/hillerlab/alignz:zluda` contains ZLUDA.
 
 The `zluda` profile clamps workstation resource limits (`--zluda_cpus 16`, `--zluda_memory 60.GB`).

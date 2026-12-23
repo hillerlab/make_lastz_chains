@@ -12,11 +12,11 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 | `query_name` | `null` | Short label for the query genome (e.g., `mm39`); must differ from `reference_name` |
 | `reference_genome` | `null` | Path to reference FASTA (`.fa`/`.fasta`/`.fna`, optionally `.gz`) or `.2bit` |
 | `query_genome` | `null` | Path to query FASTA or `.2bit` (not used with `--array`) |
-| `array` | `""` | Text file listing one query genome path per line (`--aligner hspz` full runs only) |
+| `array` | `""` | Text file listing one query genome path per line (`--aligner hspz` or `alignz`, full runs only) |
 | `outdir` | `./results` | Output directory |
 | `publish_dir_mode` | `copy` | Nextflow publish mode (`copy`, `symlink`, `rellink`, `link`, `copyNoFollow`, `move`) |
 | `use_container` | `true` | `true`: unified pipeline container (`NXF_CONTAINER_IMAGE`); `false`: per-module containers |
-| `save_psl` | `false` | Publish alignment PSL symlinks (`02_*_psl/`, `02_hspz/psl/`, `03_psl/`) |
+| `save_psl` | `false` | Publish alignment PSL symlinks (`02_*_psl/`, `02_hspz/psl/`, `02_alignz/psl/`, `03_psl/`) |
 | `save_segments` | `false` | Publish `02_hspz/segments/` symlinks (needed to resume with `--from segments`) |
 | `reference_cache_dir` | `""` | Shared `storeDir` directory caching reference-only outputs across runs |
 | `from` | `null` | Checkpoint entry: `segments`, `chain_antirepeat`, `fill_chains`, or `clean_chains` |
@@ -30,7 +30,7 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 
 | Parameter | Default | Description |
 |---|---|---|
-| `aligner` | `lastz` | Alignment backend: `lastz` (CPU), `hspz` (GPU), or `kegalign` (GPU) |
+| `aligner` | `lastz` | Alignment backend: `lastz` (CPU), `hspz` (GPU), `alignz` (GPU), or `kegalign` (GPU) |
 | `hspz_gpus` | `1` | Number of GPUs requested and passed to `hspZ --gpus` |
 | `lastz_segments_per_job` | `1` | Number of `.segments` files run per `LASTZ_SEGMENTED` task (`hspz` / `--from segments`) |
 | `kegalign_executor` | `batched` | KegAlign CPU extension mode: `batched` (1 task) or `distributed` (1 task per partition) |
@@ -50,8 +50,8 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 |---|---|---|
 | `dust_masking` | `false` | Soft-mask low-complexity tandem repeats (`dustmasker`) into both genomes before alignment |
 | `dust_min_tract` | `100` | Minimum merged DUST tract length (bp) to soft-mask (`0` masks all intervals) |
-| `dense_windows` | `report` | `hspz` shared-satellite scan mode: `report`, `filter`, `fail`, or `off` |
-| `mask_reference_regions_bed` | `""` | BED of reference intervals whose `hspz` anchors are dropped and soft-masked downstream |
+| `dense_windows` | `report` | `hspz` / `alignz` shared-satellite scan mode: `report`, `filter`, `fail`, or `off` |
+| `mask_reference_regions_bed` | `""` | BED of reference intervals whose `hspz` anchors are dropped and soft-masked downstream (`alignz`: soft-masked before seeding) |
 | `force_array_masking` | `false` | Mask the arrays (found by `dense_windows`, plus `mask_reference_regions_bed`), align without them, then fill them into the top-level chains |
 | `array_min_anchors` | `100000` | Anchors in a 100 kb × 100 kb block that make it an array (`dense_windows`, `force_array_masking`) |
 | `window_masking_recovery` | `false` | `--aligner lastz`: recover anchor-overflowed jobs with WindowMasker + 5×5 re-runs |
@@ -64,10 +64,10 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 | `chain_linear_gap` | `loose` | Linear gap model for `axtChain` and `chainc`: `loose` or `medium` |
 | `bundle_psl_max_bases` | `1000000` | Max total reference bases per `axtChain` bundle (max 1,000 chromosomes per bundle) |
 | `skip_fill_chains` | `false` | Skip the gap-filling stage |
-| `repeat_filler_engine` | `lastz` | Gap-fill engine: `lastz` (CPU RepeatFiller) or `hspz` (GPU `hspZ --paired`, 1 GPU) |
+| `repeat_filler_engine` | `null` | Gap-fill engine: `lastz` (CPU RepeatFiller), `hspz` (GPU `hspZ --paired`, 1 GPU) or `alignz` (GPU, 1 GPU). `null`: `alignz` with `--aligner alignz`, else `lastz` |
 | `skip_fill_unmask` | `false` | Keep lowercase bases masked during gap filling |
 | `num_fill_jobs` | `1000` | Number of parallel chain chunks (`--repeat_filler_engine lastz`) |
-| `fill_hspz_shards` | `100` | Number of parallel gap shards (`--repeat_filler_engine hspz`) |
+| `fill_hspz_shards` | `100` | Number of gap shards (`--repeat_filler_engine hspz` or `alignz`) |
 | `fill_gap_min_size_t` / `fill_gap_min_size_q` | `30` / `30` | Minimum reference / query gap size (bp) eligible for filling |
 | `fill_gap_max_size_t` / `fill_gap_max_size_q` | `20000` / `20000` | Maximum reference / query gap size (bp) eligible for filling |
 | `fill_lastz_k` / `fill_lastz_l` | `2000` / `3000` | LASTZ `K` / `L` thresholds used during gap filling |
@@ -100,6 +100,9 @@ results/
 │   ├── segments/               *.segments                (--save_segments only)
 │   ├── dense_windows/          *.dense_windows.tsv, *.bed, *.dense.2bit (with filter)
 │   └── psl/                    <chrom>/*.psl.gz          (--save_psl only)
+├── 02_alignz/                                            (--aligner alignz)
+│   ├── dense_windows/          *.dense_windows.tsv, *.bed, *.dense.2bit (with filter)
+│   └── psl/                    <chrom>.psl               (--save_psl only)
 ├── 03_psl/                     *.psl                     (lastz / kegalign, --save_psl only)
 ├── 04_axtchain/
 │   ├── bundle.*.chain                                    (checkpoint for --from chain_antirepeat)
@@ -115,4 +118,4 @@ results/
 └── pipeline_info/              execution_timeline, execution_report, execution_trace, pipeline_dag
 ```
 
-With `--array`, `00_genome_prep/`, `02_hspz/segments/` (containing `segments/<query>/` and `queries.tsv`), `02_hspz/dense_windows/<ref>.dense.2bit`, and `pipeline_info/` stay at the root of `results/`, while every other per-query step directory moves under `results/<query>/`.
+With `--array`, `00_genome_prep/`, `02_hspz/segments/` (containing `segments/<query>/` and `queries.tsv`), `02_hspz/dense_windows/<ref>.dense.2bit` (or `02_alignz/…`), and `pipeline_info/` stay at the root of `results/`, while every other per-query step directory moves under `results/<query>/`.

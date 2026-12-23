@@ -6,7 +6,7 @@ After alignment produces PSL files, all backends run the exact same downstream s
 
 ## 1. Chain Building (`CHAIN_BUILD`)
 
-1. **Split by reference chromosome (`PSLTOOLS_SPLIT`):** Groups CPU `lastz` and `kegalign` alignments by reference chromosome. (`hspz` already writes PSL per chromosome and skips this step.)
+1. **Split by reference chromosome (`PSLTOOLS_SPLIT`):** Groups CPU `lastz` and `kegalign` alignments by reference chromosome. (`hspz` and `alignz` already write PSL per chromosome and skip this step.)
 2. **Bundle chromosomes:** Groups chromosomes into work bundles of up to `--bundle_psl_max_bases` bp (default `1000000`, max 1,000 chromosomes per bundle) without copying any PSL files.
 3. **Link alignments into chains (`AXT_CHAIN`):** Streams each bundle into UCSC `axtChain`, joining alignment blocks in the same order and orientation separated by gaps into ordered chains.
    - `--min_chain_score` (default `1000`): discard chains scoring below this value.
@@ -24,16 +24,18 @@ Skip this entire stage with `--skip_fill_chains true`.
 
 ### Choosing the Fill Engine (`--repeat_filler_engine`)
 
-Both engines select the exact same gaps and produce matching chains:
+All three engines select the exact same gaps and produce matching chains. The default is `alignz` with `--aligner alignz` and `lastz` with every other aligner:
 
 | Engine | Hardware | How it works | Parallelism flag |
 |---|---|---|---|
-| `lastz` *(default)* | CPU | Splits chains into chunks (`CHAINTOOLS_SPLIT`) and runs `repeat_filler` (`lastz \| axtChain \| chainSort`) per gap | `--num_fill_jobs` (default `1000`) |
+| `lastz` | CPU | Splits chains into chunks (`CHAINTOOLS_SPLIT`) and runs `repeat_filler` (`lastz \| axtChain \| chainSort`) per gap | `--num_fill_jobs` (default `1000`) |
 | `hspz` | 1 NVIDIA GPU + CPU | Extracts every gap as a sequence pair (`FILL_GAPS`), seeds all gaps in one GPU `hspZ run --paired` call (`HSPZ_FILL`), extends per shard (`LASTZ_FILL`), and splices (`FILL_SPLICE`) | `--fill_hspz_shards` (default `100`) |
+| `alignz` | 1 NVIDIA GPU + CPU | The same sequence pairs (`FILL_GAPS`), seeded and extended in one GPU task (`ALIGNZ_FILL`), then chained (`FILL_AXT_CHAIN`) and spliced (`FILL_SPLICE`) | `--fill_hspz_shards` (default `100`) |
 
 ```bash
 # GPU-accelerated gap filling (works with any --aligner; requires -profile ...,gpu or zluda)
 nextflow run main.nf -params-file params.json -profile docker,gpu --repeat_filler_engine hspz
+nextflow run main.nf -params-file params.json -profile docker,gpu --repeat_filler_engine alignz
 ```
 
 > [!NOTE]
@@ -65,6 +67,8 @@ The regions are the arrays `DENSE_WINDOWS` found for that query, on both genomes
 
 Then `DENSE_FILL_SCORE` rescores, `DENSE_FILL_MERGE` sorts by score (chainCleaner needs that order), and CHAINC runs as usual. Without `--force_array_masking`, none of these steps exist and the pipeline is unchanged. The values above are `bin/dense_fill.py`'s defaults; `ext.args` on `DENSE_FILL` in `nextflow.config` can override them.
 
+**With `--aligner alignz`** the same four steps run as three tasks, and step 3 is on the GPU: `DENSE_FILL_SELECT` claims the regions and writes the gaps, `ALIGNZ_DENSE_FILL` aligns all of them in one task with the options above, and `DENSE_FILL_SPLICE` chains the alignments and inserts them. The report is the same, without the seconds per gap. A gap that took `lastz` hours no longer holds up the others.
+
 **Patching a finished chain.** To add the arrays to a chain that was made without them, start from it, skip the regular fill, and give the arrays:
 
 ```bash
@@ -73,7 +77,7 @@ nextflow run main.nf -params-file params.json --from fill_chains \
     --force_array_masking --mask_reference_regions_bed REF.satellite_arrays.bed
 ```
 
-If `<outdir>/02_hspz/dense_windows/` holds the `<reference>.<query>.reference.bed` and `.query.bed` of the original run, those regions are filled too (the log names them).
+If `<outdir>/02_hspz/dense_windows/` or `<outdir>/02_alignz/dense_windows/` holds the `<reference>.<query>.reference.bed` and `.query.bed` of the original run, those regions are filled too (the log names them).
 
 Measured on HLmyoMyot9A against a close bat (HLmyoDau2) and a distant one (HLmolMol2), with the reference's 131 tandem arrays (6.42 Mb) as the only regions; the same chains with and without the dense fill:
 
@@ -93,7 +97,7 @@ Measured on HLmyoMyot9A against a close bat (HLmyoDau2) and a distant one (HLmol
 
 The report `05_filled_chains/dense_fill/*.dense_fill.tsv` has one line per region and one per aligned gap:
 - **Per region:** its genome, the claiming chain, and whether a gap was selected, capped or absent.
-- **Per gap:** coordinates, lastz seconds, the best score, aligned bases, whether it was inserted, and the seeds used (`normal` or `exact`).
+- **Per gap:** coordinates, lastz seconds (`-` with `alignz`), the best score, aligned bases, whether it was inserted, and the seeds used (`normal` or `exact`).
 
 The dense-filled chain itself is published beside the report.
 

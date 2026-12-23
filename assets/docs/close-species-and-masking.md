@@ -11,8 +11,8 @@ When two genomes share an unmasked tandem repeat or satellite array, every copy 
 | Problem | Flag | Works with |
 |---|---|---|
 | Genomes whose repeat masking missed simple tandem repeats (e.g., GA/CT-rich repeats) | `--dust_masking` | All aligners |
-| Closely related species sharing unmasked satellite arrays (massive anchor hotspots) | `--dense_windows filter` | `hspz` and `--from segments` |
-| Known reference satellite arrays (e.g., human `HSat3`) with sparse anchors that trigger huge extensions | `--mask_reference_regions_bed` | `hspz` and `--from segments` |
+| Closely related species sharing unmasked satellite arrays (massive anchor hotspots) | `--dense_windows filter` | `hspz`, `alignz` and `--from segments` |
+| Known reference satellite arrays (e.g., human `HSat3`) with sparse anchors that trigger huge extensions | `--mask_reference_regions_bed` | `hspz`, `alignz` and `--from segments` |
 | CPU `lastz` crashing with `structure size would exceed 2^32` on close species | `--window_masking_recovery` | `lastz` (CPU) |
 
 ---
@@ -33,7 +33,7 @@ nextflow run main.nf -params-file params.json -profile docker,gpu \
 
 ---
 
-## 2. Shared Satellite Arrays on `hspz`: `--dense_windows`
+## 2. Shared Satellite Arrays on `hspz` and `alignz`: `--dense_windows`
 
 Before CPU `lastz` extends `hspZ`'s anchors, `DENSE_WINDOWS` scans each query's `.segments` files in two steps:
 
@@ -53,6 +53,8 @@ Recommended for closely related species (same genus/family):
 nextflow run main.nf -params-file params.json -profile docker,gpu \
     --aligner hspz --dense_windows filter
 ```
+
+With `--aligner alignz` the same check, with the same thresholds, runs inside `alignZ` between seeding and extension. Only two things differ: the regions are in `02_alignz/dense_windows/`, and `filter` or `fail` act before the extension on the GPU instead of before `lastz`.
 
 > [!NOTE]
 > In `--array` mode with `--dense_windows filter`, reference dense regions found for any triggered query are unioned and soft-masked into the shared reference used downstream by the batch.
@@ -74,6 +76,8 @@ What happens (in **every** `--dense_windows` mode, including `off`, whether or n
 - `DENSE_WINDOWS` drops any anchor whose reference span overlaps an interval in the BED.
 - `REFERENCE_MASK_BED` soft-masks those intervals once into the reference read by chaining, fill, and clean (cached when `--reference_cache_dir` is set).
 - Alignments starting outside a BED region can still extend into it. Dropped regions are published as `02_hspz/dense_windows/*.mask_reference.bed`.
+
+With `--aligner alignz` the intervals are soft-masked into the reference **before** seeding instead, so no anchor starts inside them; there is nothing to drop afterwards.
 
 ---
 
@@ -99,6 +103,7 @@ One number tunes it: `--array_min_anchors` (default `100000`) is the anchor coun
 | `25000` | 13.4 + 12.2 Mb | 94.0% |
 
 - If nothing is found and no BED is given, the run is the same as with the default settings.
+- With `--aligner alignz`, the regions come from `ALIGNZ` and the gaps are aligned on the GPU (`ALIGNZ_DENSE_FILL`) instead of one `lastz` each; the options and the report are the same.
 - `DENSE_WINDOWS` reads hspZ's output, so it cannot help a pair whose seeding itself runs out of memory or time. Give those a BED (step 1) or `--dust_masking`.
 - With `--aligner lastz` or `kegalign` there is no `DENSE_WINDOWS`: only the BED is masked and filled.
 - Gaps over 10 Mb on either genome are not aligned. Gaps over 2 Mb are seeded with exact 50 bp matches, so less of a diverged array aligns there.

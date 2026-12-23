@@ -18,7 +18,7 @@ flowchart TD
     STAGE2BIT --> DUST_GATE{"params.dust_masking?"}
     FA2BIT --> DUST_GATE
     DUST_GATE -- "true" --> DUST["DUSTMASKER + DUST_MASK: soft-mask low-complexity tracts"]
-    DUST_GATE -- "false / default" --> PREMASK_GATE{"mask_bed given? reference only: force_array_masking + mask_reference_regions_bed"}
+    DUST_GATE -- "false / default" --> PREMASK_GATE{"mask_bed given? reference only: mask_reference_regions_bed with force_array_masking or aligner alignz"}
     DUST --> PREMASK_GATE
     PREMASK_GATE -- "yes" --> PREMASK["REFERENCE_MASK_BED: soft-mask the known arrays before seeding"]
     PREMASK_GATE -- "no / default" --> JOIN_PREP["Join .2bit + chrom.sizes by genome_name"]
@@ -49,6 +49,7 @@ flowchart TD
   ALIGNER -- "lastz / default" --> PART_REF["PARTITION_REFERENCE: partition reference using seq1_chunk, seq1_lap"]
   ALIGNER -- "lastz / default" --> PART_QUERY["PARTITION_QUERY: partition query using seq2_chunk, seq2_lap"]
   ALIGNER -- "hspz" --> HSPZ["HSPZ [GPU]: seed and filter HSPs, one task for all --array queries; outputs *.segments"]
+  ALIGNER -- "alignz" --> ALIGNZ["ALIGNZ [GPU]: seed, filter and extend in one task per query; *.psl by reference chromosome"]
   ALIGNER -- "kegalign" --> KEGALIGN["KEGALIGN_ALIGNMENT [GPU]: seeding, then CPU lastz per partition"]
 
   %% -------------------------
@@ -68,6 +69,7 @@ flowchart TD
     DENSE_WIN --> ARRAY_BEDS["Array regions per query: *.reference.bed + *.query.bed"]
   end
   HSPZ --> SEGMENTS
+  ALIGNZ -. "same check inside alignZ, before extension: regions" .-> ARRAY_BEDS
 
   PART_REF --> REF_PARTS["splitText target_partitions.txt → target_parts_ch"]
   PART_QUERY --> QUERY_PARTS["splitText query_partitions.txt → query_parts_ch"]
@@ -94,6 +96,7 @@ flowchart TD
   KEGALIGN --> PSL_SPLIT
   PSL_SPLIT --> PSL_BUNDLE["Bundle chromosomes by total base count (bundle_psl_max_bases)"]
   SEG_LASTZ --> PSL_BUNDLE
+  ALIGNZ --> PSL_BUNDLE
   REF_PREP --> PSL_BUNDLE
 
   PSL_BUNDLE --> AXT_CHAIN["AXT_CHAIN: axtChain -psl with min_chain_score, chain_linear_gap, optional lastz_q"]
@@ -110,6 +113,7 @@ flowchart TD
   ALL_CHAIN --> SKIP_FILL{"params.skip_fill_chains?"}
   SKIP_FILL -- "false" --> FILL_ENGINE{"params.repeat_filler_engine?"}
   FILL_ENGINE -- "hspz" --> FILL_HSPZ["FILL_CHAINS_HSPZ: GPU seeding of every gap, lastz extension, splice, score, merge"]
+  FILL_ENGINE -- "alignz / default with aligner alignz" --> FILL_ALIGNZ["FILL_CHAINS_ALIGNZ: every gap seeded and extended in one GPU task, axtChain, splice, score, merge"]
   FILL_ENGINE -- "lastz / default" --> SPLIT_FILL["CHAINTOOLS_SPLIT: split merged chain into num_fill_jobs chunks"]
   SPLIT_FILL --> FILL_CHUNKS["Flatten split chain chunks"]
   FILL_CHUNKS --> REPEAT_FILLER["REPEAT_FILLER: repeat_filler gap filling per chunk"]
@@ -123,13 +127,14 @@ flowchart TD
   SCORE --> MERGE_FILLED["CHAINTOOLS_MERGE_FILLED_CHAINS: merge scored filled chunks"]
   MERGE_FILLED --> FORCE{"params.force_array_masking, and arrays for this query?"}
   FILL_HSPZ --> FORCE
+  FILL_ALIGNZ --> FORCE
   SKIP_FILL -- "true" --> FORCE
 
   %% -------------------------
   %% Dense fill of the masked arrays
   %% -------------------------
   subgraph DENSE["Dense fill: the masked arrays, back in the top-level chain"]
-    CLAIM["DENSE_FILL: each region goes to the highest-scoring chain spanning it, on its own genome"] --> GAP_ALIGN["Only that chain's gaps over the region: unmask, lastz --chain (exact 50 bp seeds over 2 Mb), axtChain"]
+    CLAIM["DENSE_FILL: each region goes to the highest-scoring chain spanning it, on its own genome"] --> GAP_ALIGN["Only that chain's gaps over the region: unmask, lastz --chain (exact 50 bp seeds over 2 Mb), axtChain; with aligner alignz all gaps in one GPU task, ALIGNZ_DENSE_FILL"]
     GAP_ALIGN --> SPLICE["Splice the best mini chain into the gap"]
     SPLICE --> DENSE_SCORE["DENSE_FILL_SCORE: rescore"]
     DENSE_SCORE --> DENSE_MERGE["DENSE_FILL_MERGE: sort by score"]
@@ -186,3 +191,7 @@ flowchart TD
   %% v4.1.0: --force_array_masking
   classDef arrays fill:#fde8c8,stroke:#c77700,color:#222
   class PREMASK_GATE,PREMASK,ARRAY_BEDS,FORCE,CLAIM,GAP_ALIGN,SPLICE,DENSE_SCORE,DENSE_MERGE,KNOWN_BED,DROP,MASK_BOTH,MASKED arrays
+
+  %% v5.0.0: --aligner alignz
+  classDef alignz fill:#d5e8f7,stroke:#1f6fa8,color:#222
+  class ALIGNZ,FILL_ALIGNZ alignz

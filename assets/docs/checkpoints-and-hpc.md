@@ -7,7 +7,7 @@
 
 | Checkpoint (`--from`) | Required input flag | Input produced by | Skips |
 |---|---|---|---|
-| `segments` | `--segments_path DIR` | `02_hspz/segments/` *(requires `--save_segments` on the first run)* | GPU seeding (`HSPZ`) |
+| `segments` | `--segments_path DIR` | `02_hspz/segments/` *(requires `--save_segments` on the first run)* | GPU seeding (`HSPZ`); `--aligner hspz` runs only |
 | `chain_antirepeat` | `--axtchain_path DIR` | `04_axtchain/` (`*.chain`) | Alignment + `axtChain` |
 | `fill_chains` | `--merged_chain_path FILE` | Merged `*.all.chain.gz` | Alignment + chain building |
 | `clean_chains` | `--filled_chain_path FILE` | `05_filled_chains/*.filled.all.chain.gz` | Alignment + chain building + gap filling |
@@ -41,7 +41,7 @@ nextflow run main.nf -params-file params.json -profile docker \
 
 Both are **`false` by default**:
 - `--save_segments`: publishes `02_hspz/segments/` (symlinks into `work/`). Off by default because publishing ~10,000 symlinks per query can stall slow shared filesystems for 20–90 minutes. Turn it on if you want a `--from segments` checkpoint.
-- `--save_psl`: publishes alignment PSL files (`02_*_psl/`, `02_hspz/psl/`, `03_psl/`) as symlinks into `work/`. Nothing downstream reads the published copy.
+- `--save_psl`: publishes alignment PSL files (`02_*_psl/`, `02_hspz/psl/`, `02_alignz/psl/`, `03_psl/`) as symlinks into `work/`. Nothing downstream reads the published copy.
 
 ---
 

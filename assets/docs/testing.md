@@ -50,6 +50,18 @@ Runs `lastz`, `kegalign` (`batched` and `distributed`), and `hspz` on the bundle
 bash assets/tests/ci/compare_aligners.sh
 ```
 
+### alignZ Against hspZ and lastz (`compare_alignz.sh`)
+
+Runs the bundled fixture with `--aligner hspz --repeat_filler_engine hspz` and with `--aligner alignz`, first plain and then with `--force_array_masking` over 30 kb of the reference. Asserts the same final chains both times, and the same gaps with the same scores in the array fill:
+
+```bash
+# NVIDIA GPU
+bash assets/tests/ci/compare_alignz.sh
+
+# AMD GPU via ZLUDA
+PROFILE=docker,zluda bash assets/tests/ci/compare_alignz.sh
+```
+
 ### Multi-Query `--array` Check (`compare_array.sh`)
 
 Runs one `--array` batch over two queries and diffs every query's segments, cleaned chain, removed BED, and final chain byte-for-byte against standalone single-query runs:

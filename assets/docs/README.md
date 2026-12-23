@@ -54,8 +54,8 @@
 | Page | Covers |
 |---|---|
 | [Getting Started](getting-started.md) | Requirements, input genome rules, quick test, running single pairs and `--array` batches, profiles |
-| [Alignment Backends](aligners.md) | Choosing between `lastz` (CPU), `hspz` (GPU), and `kegalign` (GPU), scoring thresholds, big genomes, AMD/ZLUDA |
-| [Chain Building, Gap Filling & Cleaning](fill-and-clean.md) | Chaining, anti-repeat filtering, `lastz` vs `hspz` gap filling, `chainc` cleaning, stats & coverage QC |
+| [Alignment Backends](aligners.md) | Choosing between `lastz` (CPU), `hspz` (GPU), `alignz` (GPU), and `kegalign` (GPU), scoring thresholds, big genomes, AMD/ZLUDA |
+| [Chain Building, Gap Filling & Cleaning](fill-and-clean.md) | Chaining, anti-repeat filtering, `lastz`, `hspz` and `alignz` gap filling, `chainc` cleaning, stats & coverage QC |
 | [Close Species & Repeat Masking](close-species-and-masking.md) | Handling tandem repeats and satellite arrays (`--dust_masking`, `--dense_windows`, `--mask_reference_regions_bed`, `--force_array_masking`, `--window_masking_recovery`) |
 | [Checkpoints, Caching & HPC (SLURM)](checkpoints-and-hpc.md) | Resuming from `--from` checkpoints, `--reference_cache_dir`, SLURM arrays, containers, and watchdog restarts |
 | [Parameter & Output Reference](parameters.md) | Complete list of active parameters with defaults, and the full output folder layout |
@@ -67,9 +67,9 @@ Every full run follows the same seven stages:
 
 ```text
 1. Prepare genomes  ──► convert FASTA to .2bit, compute chromosome sizes, optional DUST masking
-2. Align            ──► find matching regions (CPU lastz, GPU hspz, or GPU kegalign)
+2. Align            ──► find matching regions (CPU lastz, or GPU hspz, alignz or kegalign)
 3. Build chains     ──► group alignments into ordered chains (axtChain), drop repeat chains, merge
-4. Fill gaps        ──► align unaligned gaps inside chains (optional; CPU lastz or GPU hspz);
+4. Fill gaps        ──► align unaligned gaps inside chains (optional; CPU lastz, or GPU hspz or alignz);
                         with --force_array_masking, also the masked arrays
 5. Clean chains     ──► remove false "chain-breaking" alignments with chainc (optional)
 6. Filter           ──► keep chains >= min_chain_score and write 07_final/*.allfilled.chain.gz

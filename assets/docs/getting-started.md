@@ -5,7 +5,7 @@
 - **Nextflow** `>= 25.04.6` (tested on 25.04, 25.10, 26.04 and 26.10)
 - **Java** (required by Nextflow)
 - **Container runtime:** Docker, Apptainer, or Singularity
-- **GPU (optional):** NVIDIA GPU for `--aligner hspz`, `--aligner kegalign`, or `--repeat_filler_engine hspz` (see [Alignment Backends](aligners.md) for AMD/ZLUDA dev support)
+- **GPU (optional):** NVIDIA GPU for `--aligner hspz`, `alignz` or `kegalign`, or `--repeat_filler_engine hspz` or `alignz` (see [Alignment Backends](aligners.md) for AMD/ZLUDA dev support)
 
 Clone the repository:
 
@@ -74,7 +74,7 @@ nextflow run main.nf --help
 
 ## Running Many Queries Against One Reference
 
-With `--aligner hspz`, you can align many query genomes against one reference in a single run. Put one query path per line in a text file (blank lines and `#` comments are ignored; relative paths resolve from the list file's directory):
+With `--aligner hspz` or `alignz`, you can align many query genomes against one reference in a single run. Put one query path per line in a text file (blank lines and `#` comments are ignored; relative paths resolve from the list file's directory):
 
 ```text
 # queries.txt
@@ -90,7 +90,7 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner hspz
 
 How `--array` works:
 
-- **Shared GPU pass:** All queries run together in one `hspZ --query-list` GPU batch (the reference index is built once).
+- **Shared GPU pass:** With `hspz`, all queries run together in one `hspZ --query-list` GPU batch (the reference index is built once). With `alignz`, each query is a GPU task of its own.
 - **Per-query outputs:** Each query is named from its filename (stripping `.gz` and `.fa`/`.fasta`/`.fna`/`.2bit`) and writes into `results/<query>/07_final/<reference>.<query>.allfilled.chain.gz`.
 - **Constraints:** Full runs only (no `--from`), unique filename-safe query names (none matching `--reference_name`), and `--annotation_side query` is disallowed because one annotation file cannot describe multiple query species.
 
@@ -106,7 +106,7 @@ Combine one **container** profile, one **executor** profile, and optionally **`g
 | `apptainer` / `singularity` | Run tasks in Apptainer / Singularity containers |
 | `gpu` | Expose host GPUs to containers (`--gpus all` / `--nv`) and route GPU tasks to the `gpu` queue |
 | `zluda` | Local development on an AMD GPU via ZLUDA (see [Alignment Backends](aligners.md#running-gpu-backends-on-amd-zluda)) |
-| `test`, `test_hspz`, `test_segments`, `test_bgpu`, `test_dgpu` | Pre-wired test profiles using `assets/tests/test_data/` |
+| `test`, `test_hspz`, `test_alignz`, `test_segments`, `test_bgpu`, `test_dgpu` | Pre-wired test profiles using `assets/tests/test_data/` |
 
 > [!NOTE]
-> By default (`use_container = true`), all standard steps use the single unified image `ghcr.io/hillerlab/make_lastz_chains:latest` (override with `NXF_CONTAINER_IMAGE`). GPU tools (`hspz`, `kegalign-full`) and BLAST+ masking tools (`windowmasker`, `dustmasker`) automatically use their dedicated images.
+> By default (`use_container = true`), all standard steps use the single unified image `ghcr.io/hillerlab/make_lastz_chains:latest` (override with `NXF_CONTAINER_IMAGE`). GPU tools (`hspz`, `alignz`, `kegalign-full`) and BLAST+ masking tools (`windowmasker`, `dustmasker`) automatically use their dedicated images.
