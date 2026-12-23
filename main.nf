@@ -282,9 +282,10 @@ def validateArrayMasking() {
 
 // --from fill_chains / chain_antirepeat: the BEDs of the arrays found by the run
 // being resumed (DENSE_WINDOWS or alignZ, in this outdir), [ reference BED,
-// query BED ], or null.
+// query BED ], or null. An outdir that has seen both: those of --aligner.
 def foundArrays() {
-    return ['02_hspz', '02_alignz'].collect { step ->
+    def steps = ['02_hspz', '02_alignz']
+    return (params.aligner == 'alignz' ? steps.reverse() : steps).collect { step ->
         ['reference', 'query'].collect { side ->
             file("${params.outdir}/${step}/dense_windows/${params.reference_name}.${params.query_name}.${side}.bed")
         }
@@ -294,7 +295,7 @@ def foundArrays() {
 // The same as FILL_CLEAN_CHAINS' array_regions input.
 def foundArraysChannel() {
     def beds = params.force_array_masking.toString().toBoolean() ? foundArrays() : null
-    if (beds) log.info "force_array_masking: arrays found by the earlier run: ${beds*.name.join(', ')}"
+    if (beds) log.info "force_array_masking: arrays found by the earlier run: ${beds.join(', ')}"
     return beds ? Channel.of( [ params.query_name.toString(), beds[0], beds[1] ] ) : Channel.empty()
 }
 

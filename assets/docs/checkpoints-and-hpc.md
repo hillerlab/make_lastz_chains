@@ -76,7 +76,7 @@ Defined in `nextflow.config` (edit `profiles.slurm` if your cluster uses differe
 
 - **Queue routing:** Tasks requesting `<= 24 h` go to `batch`; `> 24 h` go to `long`; GPU tasks (with `-profile ...,gpu`) go to `gpu` with `--gres=gpu:<N>`.
 - **SLURM job arrays:** Steps that launch hundreds or thousands of jobs (`LASTZ`, `LASTZ_RECOVER`, `LASTZ_SEGMENTED`, `AXT_CHAIN`, `REPEAT_FILLER`, `KEG_LASTZ`, `LASTZ_FILL`) submit as job arrays (`array = 500`) to reduce scheduler pressure.
-- **Node scratch:** Enabled globally (`scratch = true`), and automatically disabled (`scratch = false`) for `PSLTOOLS_SPLIT`, `DENSE_WINDOWS`, `CHAINTOOLS_MERGE*`, and `--reference_cache_dir` tasks to avoid node `/tmp` overflows and `Argument list too long` copy-back errors.
+- **Node scratch:** Enabled globally (`scratch = true`), and automatically disabled (`scratch = false`) for `ALIGNZ`, `PSLTOOLS_SPLIT`, `DENSE_WINDOWS`, `CHAINTOOLS_MERGE*`, and `--reference_cache_dir` tasks to avoid node `/tmp` overflows and `Argument list too long` copy-back errors.
 - **Automatic retries:** Transient, out-of-memory (OOM), or timeout exit codes (`104`, `130–145`, `175`, or lost SLURM jobs) automatically retry up to 8 times with linearly scaled memory and wall time; deterministic script errors abort immediately.
 
 ### Pre-caching the Apptainer Image

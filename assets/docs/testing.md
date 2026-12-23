@@ -52,7 +52,7 @@ bash assets/tests/ci/compare_aligners.sh
 
 ### alignZ Against hspZ and lastz (`compare_alignz.sh`)
 
-Runs the bundled fixture with `--aligner hspz --repeat_filler_engine hspz` and with `--aligner alignz`, first plain and then with `--force_array_masking` over 30 kb of the reference. Asserts the same final chains both times, and the same gaps with the same scores in the array fill:
+Runs the bundled fixture with `--aligner hspz --repeat_filler_engine hspz` and with `--aligner alignz` in three modes: plain, with `--force_array_masking` over 30 kb of the reference, and with a threshold so low that both find arrays themselves. Asserts the same final chains each time (scores, coordinates and blocks), the same regions found, and the same gaps with the same scores in the array fill:
 
 ```bash
 # NVIDIA GPU

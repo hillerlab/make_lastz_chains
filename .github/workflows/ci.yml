@@ -82,6 +82,8 @@ jobs:
         run: bash assets/tests/ci/compare_aligners.sh
       - name: Compare --array against single-query runs (hspz)
         run: bash assets/tests/ci/compare_array.sh
+      - name: Compare alignz with hspz (final chains, exact)
+        run: bash assets/tests/ci/compare_alignz.sh
 
       - name: Upload comparison report on failure
         if: failure()

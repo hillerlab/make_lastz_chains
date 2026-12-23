@@ -46,6 +46,38 @@
 
 ---
 
+# 5.0.0
+
+Added `--aligner alignz`: [alignZ](https://github.com/hillerlab/alignZ) does the alignment, the gap filling and the array filling on one GPU, without a single `lastz` job. The other aligners are unchanged, and `lastz` stays the default.
+
+### alignZ backend
+
+- `--aligner alignz` runs `ALIGNZ` (`subworkflows/local/alignz_alignment/`), one GPU task per query. It finds anchors as hspZ does, extends them as `lastz` does, and writes the PSL files per reference chromosome that chain building reads. `HSPZ`, `DENSE_WINDOWS`, `EXTRACT_CHROMS` and the `LASTZ_SEGMENTED` jobs are not needed.
+- K, L, H and Y (`--lastz_k`, `--lastz_l`, `--lastz_h`, `--lastz_y`) mean what they mean for the other aligners.
+- `--dense_windows` works with the same rule and thresholds, inside `ALIGNZ`. Reports and regions are published in `02_alignz/dense_windows/`.
+- `--mask_reference_regions_bed` is soft-masked into the reference before seeding.
+- `--array` works: one GPU task per query.
+- It needs `-profile gpu` (or `zluda`), like the other GPU aligners. Settings are in `conf/alignz.config` and `conf/alignz_fill.config`. Image: `ghcr.io/hillerlab/alignz`.
+
+### Gap filling with alignZ
+
+- New engine `--repeat_filler_engine alignz`: the gaps `FILL_GAPS` selects are seeded and extended in one GPU task (`ALIGNZ_FILL`), then chained per shard (`FILL_AXT_CHAIN`) and spliced (`FILL_SPLICE`). It works with every aligner.
+- `--repeat_filler_engine` has no fixed default any more (`null`): `alignz` with `--aligner alignz`, `lastz` with the others, as before. A params file copied from 4.1.0 says `"lastz"` and keeps the CPU fill: take the line out.
+
+### Array filling with alignZ
+
+- With `--aligner alignz`, `--force_array_masking` runs `DENSE_FILL_SELECT`, `ALIGNZ_DENSE_FILL` (GPU) and `DENSE_FILL_SPLICE` instead of `DENSE_FILL`. Selection, options, thresholds and report are the same (`bin/dense_fill.py --stage select` and `--stage splice`); the report has no seconds per gap.
+- Patching a finished chain (`--from fill_chains --force_array_masking`) with `--aligner alignz` uses it too.
+
+@@RESULTS@@
+### Tests
+
+- `assets/tests/ci/compare_alignz.sh`: the bundled genomes with `hspz` and with `alignz`, plain, with a known array and with found ones, must give the same final chains, regions and array gaps.
+- `assets/tests/ci/compare.sh` checks that `ALIGNZ` passes the four thresholds.
+- Profile `test_alignz`.
+
+---
+
 # 4.1.0
 
 Added `--force_array_masking` (opt-in): satellite arrays are masked in both genomes, the pair is aligned without them, and the arrays are then aligned inside the gaps of the top-level chains that span them and spliced into the final chain.

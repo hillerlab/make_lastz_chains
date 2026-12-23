@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # alignZ oracle: --aligner alignz against --aligner hspz with the hspz fill
-# engine, on the bundled genomes. Two runs of each:
+# engine, on the bundled genomes. Two runs of each mode:
 #
 #   plain   the full pipeline: alignment, fill, clean
 #   arrays  the same with --force_array_masking and 30 kb of the reference as a
 #           known array, so the array fill has gaps to align
+#   found   --force_array_masking with a threshold so low that both find an
+#           "array" in the anchors, drop these, and mask and fill the region
 #
-# alignZ computes what hspZ and lastz compute, so the final chains must be the
-# same chains (compared without their ids and order: chains of equal score may
-# come out in another one), and the array fill must report the same gaps with the
-# same scores.
+# alignZ computes what hspZ and lastz compute. So the final chains must be the
+# same: scores, coordinates and every block; only ids and the order of equal
+# scores are left out. The found regions must be the same, and the array fill
+# must report the same gaps with the same scores.
 #
 # Needs a GPU, like compare_aligners.sh:
 #   PROFILE=docker,gpu  (default, NVIDIA)   or   PROFILE=docker,zluda  (AMD)
@@ -34,31 +36,40 @@ run() { # run <name> <aligner> [extra args]
       --aligner "$aligner" --outdir "$W/$name" -w "$W/nf_work" "$@" > "$W/$name.log" 2>&1 \
     || { echo "!! $name run FAILED — see $W/$name.log"; exit 1; }
 }
-final() { ls "$W/$1"/07_final/*.allfilled.chain.gz; }
+# One line per chain: the header without its id, and all blocks
+chains() { gzip -dc "$W/$1"/07_final/*.allfilled.chain.gz | awk '/^#/ { next }
+    $1 == "chain" { $NF = ""; if (n++) print ""; printf "%s", $0; next }
+    NF { printf "| %s", $0 }  END { if (n) print "" }' | sort; }
 # The array fill's report without the gap and chain numbers and lastz's seconds
 gaps() { awk -F'\t' '$1 == "gap"' "$W/$1"/05_filled_chains/dense_fill/*.tsv | cut -f4-11,13- | sort; }
+regions() { cat "$W/$1"/02_*/dense_windows/*."$2".bed; }
 
 fail=0
-for mode in plain arrays; do
-  extra=()
-  [ "$mode" = arrays ] && extra=(--force_array_masking --mask_reference_regions_bed "$W/region.bed")
-  run "$mode.hspz" hspz --repeat_filler_engine hspz "${extra[@]}"
-  run "$mode.alignz" alignz "${extra[@]}"
-  if v=$(python3 -I assets/tests/ci/chain_tie_diff.py "$(final "$mode.hspz")" "$(final "$mode.alignz")"); then
-    echo "   $mode: final chains of alignz and hspz: $v"
+same() { # same <what> <file a> <file b>: equal and not empty
+  local n; n=$(wc -l < "$2")
+  if [ "$n" -gt 0 ] && diff "$2" "$3" > "$2.diff"; then
+    echo "   $1: the same $n"
   else
-    echo "!! $mode: final chains of alignz and hspz: $v"
+    echo "!! $1: different, or none (hspz: $n) — see $2.diff"
     fail=1
   fi
-done
+}
 
-n=$(gaps arrays.hspz | wc -l)
-if [ "$n" -gt 0 ] && diff <(gaps arrays.hspz) <(gaps arrays.alignz) > "$W/gaps.diff"; then
-  echo "   arrays: the same $n gaps with the same scores"
-else
-  echo "!! arrays: the array fills differ ($n gaps with hspz) — see $W/gaps.diff"
-  fail=1
-fi
+for mode in plain arrays found; do
+  extra=()
+  [ "$mode" = arrays ] && extra=(--force_array_masking --mask_reference_regions_bed "$W/region.bed")
+  [ "$mode" = found ] && extra=(--force_array_masking --array_min_anchors 30)
+  run "$mode.hspz" hspz --repeat_filler_engine hspz "${extra[@]}"
+  run "$mode.alignz" alignz "${extra[@]}"
+  for a in hspz alignz; do
+    chains "$mode.$a" > "$W/$mode.$a.chains"
+    [ "$mode" = plain ] || gaps "$mode.$a" > "$W/$mode.$a.gaps"
+    [ "$mode" = found ] && { regions "$mode.$a" reference; regions "$mode.$a" query; } > "$W/$mode.$a.regions"
+  done
+  same "$mode, final chains" "$W/$mode.hspz.chains" "$W/$mode.alignz.chains"
+  [ "$mode" = plain ] || same "$mode, gaps of the array fill" "$W/$mode.hspz.gaps" "$W/$mode.alignz.gaps"
+  [ "$mode" = found ] && same "$mode, regions" "$W/$mode.hspz.regions" "$W/$mode.alignz.regions"
+done
 
 [ "$fail" -eq 0 ] && echo ">> ALIGNZ ORACLE OK" || echo "!! ALIGNZ ORACLE FAILED"
 exit "$fail"

@@ -13,7 +13,9 @@ Distributed under the terms of the Apache License, Version 2.0.
 
     --dense_windows runs inside alignZ, between the two stages, with the rule, the
     thresholds and the file names of bin/dense_windows.py: 'filter' drops the
-    anchors inside the arrays, 'fail' ends the task with status 13.
+    anchors inside the arrays. With 'fail' alignz ends with status 13 when it finds
+    some; the task still succeeds, without alignments, so that the regions are
+    published, and ALIGNZ_ALIGNMENT stops the run.
 
     Output: psl/<reference chromosome>.psl, which CHAIN_BUILD bundles without a
     split pass; the report of --dense_windows, and the regions when it found some.
@@ -66,7 +68,8 @@ process ALIGNZ {
       --ydrop ${lastz_y} \\
       -r ${reference_twobit} \\
       -q ${query_twobit} \\
-      --psl alignments.psl
+      --psl alignments.psl \\
+    || { status=\$?; [ "\$status" -eq 13 ] && : > alignments.psl || exit "\$status"; }
 
     # Neighbouring lines share their reference chromosome, so few files are opened twice.
     mkdir psl

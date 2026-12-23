@@ -46,6 +46,19 @@ workflow ALIGNZ_ALIGNMENT {
     chain_reference_twobit = reference_twobit_val
     chain_query_prepared   = query_prepared
 
+    // The BED reaches alignZ only as lower case in the reference: a BED with other
+    // chromosome names would pass without a word.
+    if (params.mask_reference_regions_bed) {
+        def bed = file(params.mask_reference_regions_bed.toString())
+        reference_prepared.subscribe { _n, _tb, sizes ->
+            def chroms = sizes.readLines().collect { l -> l.tokenize()[0] } as Set
+            if (!bed.readLines().any { l -> l.trim() && l.tokenize()[0] in chroms }) {
+                log.warn "mask_reference_regions_bed: none of ${bed.name}'s intervals is on a " +
+                         "chromosome of the reference; nothing is masked"
+            }
+        }
+    }
+
     ALIGNZ (
         reference_prepared
             .map { n, tb, _cs -> [ n, tb ] }
@@ -66,15 +79,18 @@ workflow ALIGNZ_ALIGNMENT {
             dir.listFiles().sort { f -> f.name }.collect { f -> [ chain_meta, f.name - ~/\.psl$/, f ] }
         }
 
-    // The warning names what was found.
-    ALIGNZ.out.report.subscribe { query, report ->
+    // The warning or error names what was found.
+    ALIGNZ.out.report.map { query, report ->
         def r = report.readLines().collectEntries { l -> def f = l.split('\t', 2); [ (f[0]): f[1] ] }
         if (r.triggered == 'yes') {
             def found = "dense_windows: ${query}: satellite arrays shared by both genomes (densest " +
                 "100 kb x 100 kb block ${r.densest_block_anchors} anchors at ${r.densest_block}; " +
                 "${r.anchors_in_regions_pct}% of ${r.anchors} anchors in ${r.reference_regions} reference " +
                 "+ ${r.query_regions} query regions, listed in 02_alignz/dense_windows/)"
-            if (dense_mode == 'filter') {
+            if (dense_mode == 'fail') {
+                error "${found}. Re-run with --dense_windows filter to drop those anchors, " +
+                      "or soft-mask the regions in both genomes."
+            } else if (dense_mode == 'filter') {
                 log.warn "${found}: dropped, ${r.anchors_kept} anchors kept; chaining, fill and " +
                          "clean read the genomes with the regions soft-masked."
             } else {

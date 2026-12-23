@@ -67,7 +67,7 @@ The regions are the arrays `DENSE_WINDOWS` found for that query, on both genomes
 
 Then `DENSE_FILL_SCORE` rescores, `DENSE_FILL_MERGE` sorts by score (chainCleaner needs that order), and CHAINC runs as usual. Without `--force_array_masking`, none of these steps exist and the pipeline is unchanged. The values above are `bin/dense_fill.py`'s defaults; `ext.args` on `DENSE_FILL` in `nextflow.config` can override them.
 
-**With `--aligner alignz`** the same four steps run as three tasks, and step 3 is on the GPU: `DENSE_FILL_SELECT` claims the regions and writes the gaps, `ALIGNZ_DENSE_FILL` aligns all of them in one task with the options above, and `DENSE_FILL_SPLICE` chains the alignments and inserts them. The report is the same, without the seconds per gap. A gap that took `lastz` hours no longer holds up the others.
+**With `--aligner alignz`** the same four steps run as three tasks, and step 3 is on the GPU: `DENSE_FILL_SELECT` claims the regions and writes the gaps, `ALIGNZ_DENSE_FILL` aligns all of them in one task with the options above, and `DENSE_FILL_SPLICE` chains the alignments and inserts them. The report is the same, without the seconds per gap. All gaps are one task: there is no second try with exact seeds for a single gap, and if the task fails, the run stops and `-resume` continues from there. In place of `DENSE_FILL`, its options are the `ext.args` of `DENSE_FILL_SELECT` (sizes), `ALIGNZ_DENSE_FILL` (`ext.args` for normal, `ext.args2` for exact seeds) and `DENSE_FILL_SPLICE` (least score).
 
 **Patching a finished chain.** To add the arrays to a chain that was made without them, start from it, skip the regular fill, and give the arrays:
 
@@ -77,7 +77,7 @@ nextflow run main.nf -params-file params.json --from fill_chains \
     --force_array_masking --mask_reference_regions_bed REF.satellite_arrays.bed
 ```
 
-If `<outdir>/02_hspz/dense_windows/` or `<outdir>/02_alignz/dense_windows/` holds the `<reference>.<query>.reference.bed` and `.query.bed` of the original run, those regions are filled too (the log names them).
+If `<outdir>/02_hspz/dense_windows/` or `<outdir>/02_alignz/dense_windows/` holds the `<reference>.<query>.reference.bed` and `.query.bed` of the original run, those regions are filled too (the log names the files; if both directories hold some, those of `--aligner` count).
 
 Measured on HLmyoMyot9A against a close bat (HLmyoDau2) and a distant one (HLmolMol2), with the reference's 131 tandem arrays (6.42 Mb) as the only regions; the same chains with and without the dense fill:
 

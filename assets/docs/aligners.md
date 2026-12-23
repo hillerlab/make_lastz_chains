@@ -70,7 +70,7 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner alig
 | Array filling (`--force_array_masking`) | `DENSE_FILL`: one `lastz` per gap (CPU) | `ALIGNZ_DENSE_FILL` (GPU) |
 
 - **Same alignments.** `alignZ` reproduces the anchors of `hspZ` and the gapped alignments of `lastz` 1.04.60 base by base, for the same thresholds. It is not a faster approximation.
-- **One GPU.** Each `alignZ` task asks for one GPU, 16 CPUs and 100 GB of memory (`conf/alignz.config`). It fits its plan to the card: whole mammalian genomes need about 8 GB of card memory, and a larger card is faster.
+- **One GPU.** Each `alignZ` task asks for one GPU, 16 CPUs and 100 GB of memory, the gap filling for 40 GB (`conf/alignz.config`, `conf/alignz_fill.config`). It fits its plan to the card: whole mammalian genomes need about 8 GB of card memory, and a larger card is faster.
 - **The gaps of the fill** go to `alignz` as well, unless `--repeat_filler_engine` says otherwise ([Gap Filling](fill-and-clean.md#choosing-the-fill-engine---repeat_filler_engine)).
 - **`--array FILE`** works. Each query gets its own GPU task, so queries run side by side when several GPUs are free.
 - **`--dense_windows`, `--mask_reference_regions_bed` and `--force_array_masking`** work as with `hspz` ([Close Species & Repeat Masking](close-species-and-masking.md)); the results are in `02_alignz/dense_windows/`.

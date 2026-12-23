@@ -40,8 +40,8 @@ process ALIGNZ_DENSE_FILL {
         kind=\$1; shift
         : > \$kind.axt
         if [ -n "\$(ls ${gaps}/\$kind)" ]; then
-            cat ${gaps}/\$kind/*.t.fa > targets.fa
-            cat ${gaps}/\$kind/*.q.fa > queries.fa
+            for f in ${gaps}/\$kind/*.t.fa; do cat "\$f"; done > targets.fa
+            for f in ${gaps}/\$kind/*.q.fa; do cat "\$f"; done > queries.fa
             alignz pairs "\$@" --threads ${task.cpus} -r targets.fa -q queries.fa -o \$kind.axt
             rm targets.fa queries.fa
         fi
