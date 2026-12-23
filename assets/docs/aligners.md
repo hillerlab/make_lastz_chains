@@ -76,6 +76,15 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner alig
 - **`--dense_windows`, `--mask_reference_regions_bed` and `--force_array_masking`** work as with `hspz` ([Close Species & Repeat Masking](close-species-and-masking.md)); the results are in `02_alignz/dense_windows/`.
 - There are no segments, so `--save_segments` and `--from segments` do not apply. `--save_psl` publishes `02_alignz/psl/`.
 
+### Differences from a run with `hspz`
+
+The chains before the fill steps are the same. After them a few can differ, for two reasons:
+
+- **Ties in the gap filling.** Several mini chains of a gap can have the same best score. One of them is inserted, and which one depends on the order they come in. Of the 1,621,195 final chains of medaka × zebrafish, 23 differ, each inside one filled gap.
+- **Arrays longer than about 65 kb** (`--force_array_masking`). `lastz` notes how far it has looked at each diagonal in a table of 65,536 entries. In a gap with more bases than that, two diagonals can share an entry and hide each other's matches; `alignz` finds them.
+
+The [changelog](../changelog/Changelog.md) has the numbers.
+
 ---
 
 ## 4. `kegalign` (GPU seeding + CPU `lastz`)
