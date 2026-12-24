@@ -569,7 +569,13 @@ workflow FROM_CHAIN_ANTIREPEAT {
 
     // ── 2. Collect all bundled chains from axtChain ───────────────────────────────────
     Channel.fromPath(params.axtchain_path, type: 'dir', checkIfExists: true, maxDepth: 1)
-        .map { chain -> chain.listFiles().findAll { it.name.endsWith('.chain') } }
+        .map { dir ->
+            // axtChain leaves bundles, alignZ one file: both are the chains of two alignments.
+            def (bundles, others) = dir.listFiles().findAll { it.name.endsWith('.chain') }.split { it.name.startsWith('bundle.') }
+            if (bundles && others)
+                error "--axtchain_path ${dir} holds the chains of two aligners: ${others*.name.join(', ')} and ${bundles.size()} bundle.*.chain. Move one set away, or every chain would be there twice."
+            bundles + others
+        }
         .flatten()
         .map { chain -> [ pair_meta, chain ] }
         .set { ch_axtchain_chains }

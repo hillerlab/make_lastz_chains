@@ -21,7 +21,7 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 | `reference_cache_dir` | `""` | Shared `storeDir` directory caching reference-only outputs across runs |
 | `from` | `null` | Checkpoint entry: `segments`, `chain_antirepeat`, `fill_chains`, or `clean_chains` |
 | `segments_path` | `null` | Directory of `*.segments` files (required for `--from segments`) |
-| `axtchain_path` | `null` | Directory of `*.chain` bundle files (required for `--from chain_antirepeat`) |
+| `axtchain_path` | `null` | Directory of the `*.chain` files of one aligner (required for `--from chain_antirepeat`) |
 | `merged_chain_path` | `null` | Path to `*.all.chain.gz` (required for `--from fill_chains`) |
 | `filled_chain_path` | `null` | Path to `*.filled.all.chain.gz` (required for `--from clean_chains`) |
 | `help` / `version` | `false` | Print usage help or pipeline version and exit |
