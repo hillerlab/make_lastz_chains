@@ -183,7 +183,7 @@ results/
 ├─── • psl/              <chrom>/*.psl.gz   ← --save_psl only
 ├── 02_alignz/                              ← --aligner alignz
 ├─── • dense_windows/    *.dense_windows.tsv, regions *.bed  ← --dense_windows; *.dense.2bit with filter
-├─── • psl/              <chrom>.psl        ← --save_psl only
+├─── • psl/              *.psl              ← --save_psl only
 ├── 03_psl/              *.psl              ← per-chr psl files (lastz, kegalign), --save_psl only
 ├── 04_axtchain/         *.chain            ← checkpoint for --from chain_antirepeat
 ├─── • chain_antirepeat/ *.clean.chain

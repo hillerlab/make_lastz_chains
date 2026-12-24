@@ -173,6 +173,11 @@ def validateAligner() {
         errors << "  Clusters that grant GPU access through their own config should still include -profile gpu or zluda."
     }
 
+    // alignZ chains with axtChain's default scores; a run from a checkpoint does not chain there.
+    if (params.aligner == 'alignz' && params.lastz_q && !params.from) {
+        errors << "  --lastz_q sets the scores of axtChain, which --aligner alignz does not run: use another aligner with it"
+    }
+
     if (!(['batched', 'distributed'].contains(params.kegalign_executor))) {
         errors << "  --kegalign_executor must be 'batched' or 'distributed' (got '${params.kegalign_executor}')"
     }
@@ -679,6 +684,7 @@ workflow FROM_SEGMENTS {
     CHAIN_BUILD (
         Channel.empty(),
         SEGMENTS_TO_PSL.out.psl_by_chrom,
+        Channel.empty(),
         SEGMENTS_TO_PSL.out.chain_reference_twobit,
         reference_chrom_sizes,
         SEGMENTS_TO_PSL.out.chain_query_prepared

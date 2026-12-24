@@ -87,6 +87,8 @@ workflow MAKE_LASTZ_CHAINS {
     ch_chain_reference = reference_prepared.map { _n, tb, _cs -> tb }.first()
     ch_chain_query     = query_prepared
     ch_array_regions   = Channel.empty()
+    // The chains of an aligner that makes them itself (alignz); the others hand over PSL.
+    ch_chains          = Channel.empty()
 
     // ── 2. Alignment (backend selected by --aligner) ────────────────────────
     if (params.aligner == 'hspz') {
@@ -110,9 +112,10 @@ workflow MAKE_LASTZ_CHAINS {
             reference_prepared,
             query_prepared
         )
-        // one PSL per reference chromosome: no PSLTOOLS_SPLIT pass
+        // already chained: no PSL and no axtChain
         ch_alignment_psl = Channel.empty()
-        ch_psl_by_chrom  = ALIGNZ_ALIGNMENT.out.psl_by_chrom
+        ch_psl_by_chrom  = Channel.empty()
+        ch_chains        = ALIGNZ_ALIGNMENT.out.chains
         ch_versions      = ch_versions.mix(ALIGNZ_ALIGNMENT.out.versions)
         // --dense_windows filter: the genomes with the arrays soft-masked
         ch_chain_reference = ALIGNZ_ALIGNMENT.out.chain_reference_twobit
@@ -152,6 +155,7 @@ workflow MAKE_LASTZ_CHAINS {
     CHAIN_BUILD (
         ch_alignment_psl,
         ch_psl_by_chrom,
+        ch_chains,
         ch_chain_reference,
         reference_chrom_sz_val,
         ch_chain_query

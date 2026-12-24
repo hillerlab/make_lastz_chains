@@ -5,10 +5,10 @@ Distributed under the terms of the Apache License, Version 2.0.
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    ALIGNZ_ALIGNMENT subworkflow — the alignment on the GPU from seeds to PSL
+    ALIGNZ_ALIGNMENT subworkflow — from the genomes to the chains in one GPU task
     ALIGNZ — one GPU task per query (--array: one for each) reads the two .2bit
-             and writes one PSL per reference chromosome. No partitioning, no
-             FASTA copies, no .segments and no lastz tasks.
+             and writes the query's chains. No partitioning, no FASTA copies, no
+             .segments, no lastz tasks, no PSL and no axtChain tasks.
 
     --dense_windows (default report) runs inside alignZ. Here its report becomes
     the same warnings as with --aligner hspz, and after 'filter' (also
@@ -19,9 +19,9 @@ Distributed under the terms of the Apache License, Version 2.0.
     arrives here (PREPARE_GENOMES), as with --force_array_masking: the anchors of
     alignZ never leave it, so nothing could drop them afterwards.
 
-    Emits: as HSPZ_ALIGNMENT.
-           psl_by_chrom — (meta(id, query), reference chromosome, psl), one item
-           per file, the CHAIN_BUILD input that skips PSLTOOLS_SPLIT.
+    Emits: chains — (meta(id, query), chain), one item per query, the CHAIN_BUILD
+           input that starts at the anti-repeat step.
+           The others as HSPZ_ALIGNMENT:
            chain_reference_twobit / chain_query_prepared — the genomes the later
            steps read.
            array_regions — (query, reference BED, query BED) of each query with
@@ -68,16 +68,15 @@ workflow ALIGNZ_ALIGNMENT {
         params.lastz_h,
         params.lastz_y,
         dense_mode,
-        params.array_min_anchors
+        params.array_min_anchors,
+        params.min_chain_score,
+        params.chain_linear_gap,
+        params.save_psl
     )
     ch_versions = ALIGNZ.out.versions
 
-    // psl/<chrom>.psl: the file name is the reference chromosome.
-    ch_psl_by_chrom = ALIGNZ.out.psl
-        .flatMap { reference, query, dir ->
-            def chain_meta = [ id: "${reference}.${query}".toString(), query: query ]
-            dir.listFiles().sort { f -> f.name }.collect { f -> [ chain_meta, f.name - ~/\.psl$/, f ] }
-        }
+    ch_chains = ALIGNZ.out.chain
+        .map { reference, query, chain -> [ [ id: "${reference}.${query}".toString(), query: query ], chain ] }
 
     // The warning or error names what was found.
     ALIGNZ.out.report.map { query, report ->
@@ -128,7 +127,7 @@ workflow ALIGNZ_ALIGNMENT {
     }
 
     emit:
-    psl_by_chrom           = ch_psl_by_chrom
+    chains                 = ch_chains
     chain_reference_twobit = chain_reference_twobit
     chain_query_prepared   = chain_query_prepared
     array_regions          = array_regions

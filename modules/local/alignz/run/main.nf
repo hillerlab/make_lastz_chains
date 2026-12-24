@@ -5,11 +5,14 @@ Distributed under the terms of the Apache License, Version 2.0.
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    ALIGNZ — the whole alignment of one query in one GPU task
+    ALIGNZ — one query from the genomes to its chains in one GPU task
 
     alignZ seeds and filters as hspZ does and extends on the GPU as lastz does, so
     there are no .segments files and no LASTZ_SEGMENTED tasks. K, L, H and Y mean
     what they mean for the other aligners. It reads .2bit of both versions itself.
+
+    It chains the alignments too, as axtChain does (--chain-rule axtchain), from
+    memory: no PSL files, no bundles and no AXT_CHAIN tasks.
 
     --dense_windows runs inside alignZ, between the two stages, with the rule, the
     thresholds and the file names of bin/dense_windows.py: 'filter' drops the
@@ -17,8 +20,9 @@ Distributed under the terms of the Apache License, Version 2.0.
     some; the task still succeeds, without alignments, so that the regions are
     published, and ALIGNZ_ALIGNMENT stops the run.
 
-    Output: psl/<reference chromosome>.psl, which CHAIN_BUILD bundles without a
-    split pass; the report of --dense_windows, and the regions when it found some.
+    Output: all chains of the query in one file, for the anti-repeat step; the
+    report of --dense_windows, and the regions when it found some; with --save_psl
+    the alignments as PSL.
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -39,19 +43,25 @@ process ALIGNZ {
     val   lastz_y                        // Y = --ydrop
     val   dense_mode                     // off | report | filter | fail
     val   array_min_anchors              // the threshold of the array check
+    val   min_chain_score
+    val   chain_linear_gap               // loose | medium
+    val   save_psl
 
     output:
-    tuple val(reference_name), val(query_name), path("psl"),            emit: psl      // a directory: a scaffold assembly has more files than a glob can list
+    tuple val(reference_name), val(query_name), path("*.chain"),        emit: chain
+    path  "*.psl",                                                      emit: psl,     optional: true
     tuple val(query_name), path("*.dense_windows.tsv"),                 emit: report,  optional: true
     tuple val(query_name), path("*.reference.bed"), path("*.query.bed"), emit: regions, optional: true
     path  "versions.yml",                                               emit: versions
 
     script:
-    def args  = task.ext.args ?: ''
+    def args   = task.ext.args ?: ''
+    def prefix = "${reference_name}.${query_name}"
+    def psl    = save_psl.toString().toBoolean() ? "--psl ${prefix}.psl" : ''
     // As DENSE_WINDOWS: a tenth of the threshold extends a region. alignz refuses these options with 'off'.
-    def dense = dense_mode == 'off' ? '--dense-windows off' : [
+    def dense  = dense_mode == 'off' ? '--dense-windows off' : [
         "--dense-windows ${dense_mode}",
-        "--dense-windows-prefix ${reference_name}.${query_name}",
+        "--dense-windows-prefix ${prefix}",
         "--dense-block-anchors ${array_min_anchors}",
         "--dense-window-anchors ${array_min_anchors}",
         "--dense-grow-anchors ${(array_min_anchors as long).intdiv(10)}"
@@ -68,15 +78,12 @@ process ALIGNZ {
       --ydrop ${lastz_y} \\
       -r ${reference_twobit} \\
       -q ${query_twobit} \\
-      --psl alignments.psl \\
-    || { status=\$?; [ "\$status" -eq 13 ] && : > alignments.psl || exit "\$status"; }
-
-    # Neighbouring lines share their reference chromosome, so few files are opened twice.
-    mkdir psl
-    awk -F'\\t' '{ f = "psl/" \$14 ".psl"
-                  if (f != last) { if (last != "") close(last); last = f }
-                  print >> f }' alignments.psl
-    rm alignments.psl
+      --chain-rule axtchain \\
+      --chain-gap ${chain_linear_gap} \\
+      --chain-min-score ${min_chain_score} \\
+      ${psl} \\
+      --emit-chains ${prefix}.chain \\
+    || { status=\$?; [ "\$status" -eq 13 ] && : > ${prefix}.chain || exit "\$status"; }
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
@@ -86,8 +93,7 @@ process ALIGNZ {
 
     stub:
     """
-    mkdir psl
-    touch psl/stub.psl
+    touch ${reference_name}.${query_name}.chain
     if [ "${dense_mode}" != off ]; then
         printf 'mode\\t%s\\ntriggered\\tno\\n' ${dense_mode} > ${reference_name}.${query_name}.dense_windows.tsv
     fi

@@ -41,7 +41,7 @@ nextflow run main.nf -params-file params.json -profile docker \
 
 Both are **`false` by default**:
 - `--save_segments`: publishes `02_hspz/segments/` (symlinks into `work/`). Off by default because publishing ~10,000 symlinks per query can stall slow shared filesystems for 20–90 minutes. Turn it on if you want a `--from segments` checkpoint.
-- `--save_psl`: publishes alignment PSL files (`02_*_psl/`, `02_hspz/psl/`, `02_alignz/psl/`, `03_psl/`) as symlinks into `work/`. Nothing downstream reads the published copy.
+- `--save_psl`: publishes alignment PSL files (`02_*_psl/`, `02_hspz/psl/`, `02_alignz/psl/`, `03_psl/`) as symlinks into `work/`. With `--aligner alignz` the PSL is written only for this. Nothing downstream reads the published copy.
 
 ---
 

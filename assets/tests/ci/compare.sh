@@ -34,14 +34,15 @@ if ! grep -q -- '--strand=' modules/local/lastz_segmented/main.nf; then
   echo "!! LASTZ_SEGMENTED must pass --strand"
   FAIL=1
 fi
-for flag in '--hspthresh ${lastz_k}' '--gappedthresh ${lastz_l}' '--inner ${lastz_h}' '--ydrop ${lastz_y}'; do
+for flag in '--hspthresh ${lastz_k}' '--gappedthresh ${lastz_l}' '--inner ${lastz_h}' '--ydrop ${lastz_y}' \
+            '--chain-rule axtchain' '--chain-gap ${chain_linear_gap}' '--chain-min-score ${min_chain_score}'; do
   if ! grep -Fq -- "$flag" modules/local/alignz/run/main.nf; then
     echo "!! ALIGNZ must pass $flag"
     FAIL=1
   fi
 done
 if [ "$FAIL" -eq 0 ]; then
-  echo "   hspZ --hspthresh / LASTZ_SEGMENTED L+strand / alignZ K L H Y   OK"
+  echo "   hspZ --hspthresh / LASTZ_SEGMENTED L+strand / alignZ K L H Y and chaining   OK"
 fi
 
 # ── e2e full pipeline ────────────────────────────────────────────────────────

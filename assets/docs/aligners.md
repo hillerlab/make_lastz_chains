@@ -4,7 +4,7 @@ Genome alignment happens in two steps:
 1. **Seeding (anchor finding):** Scan both genomes for short, high-scoring gap-free matches (*anchors* or *HSPs*). This is the most compute-heavy step.
 2. **Gapped extension:** Grow each anchor into a full alignment allowing insertions and deletions, using `lastz` — or, with `alignz`, the GPU.
 
-`--aligner` chooses which backend runs these steps. Everything after alignment (chain building, gap filling, cleaning, and stats) is the same for all backends, except that `alignz` also aligns the gaps of the fill steps.
+`--aligner` chooses which backend runs these steps. Everything after alignment (chain building, gap filling, cleaning, and stats) is the same for all backends, except that `alignz` also chains its alignments and aligns the gaps of the fill steps.
 
 ## Quick Comparison
 
@@ -56,7 +56,7 @@ Key options:
 
 ## 3. `alignz` (the whole alignment on one GPU)
 
-`alignZ` finds the anchors like `hspZ` and extends them on the same GPU, inside one program. It writes the alignments directly as PSL per reference chromosome, so there are no `.segments` files and no `lastz` jobs. It also aligns the gaps of the two fill steps.
+`alignZ` finds the anchors like `hspZ` and extends them on the same GPU, inside one program. It also chains the alignments and hands over the chains, so there are no `.segments` files, no `lastz` jobs, no PSL files and no `axtChain` jobs. It also aligns the gaps of the two fill steps.
 
 ```bash
 nextflow run main.nf -params-file params.json -profile docker,gpu --aligner alignz
@@ -65,6 +65,7 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner alig
 | Step | `hspz` | `alignz` |
 |---|---|---|
 | Alignment | `HSPZ` (GPU), then `LASTZ_SEGMENTED` (CPU) per partition | `ALIGNZ` (GPU) |
+| Chaining | `AXT_CHAIN` (CPU) per bundle of chromosomes | inside `ALIGNZ` |
 | Satellite arrays | `DENSE_WINDOWS` reads the `.segments` files | inside `ALIGNZ`, before the anchors are extended |
 | Gap filling | `HSPZ_FILL` (GPU), then `LASTZ_FILL` (CPU) | `ALIGNZ_FILL` (GPU) |
 | Array filling (`--force_array_masking`) | `DENSE_FILL`: one `lastz` per gap (CPU) | `ALIGNZ_DENSE_FILL` (GPU) |
@@ -74,11 +75,22 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner alig
 - **The gaps of the fill** go to `alignz` as well, unless `--repeat_filler_engine` says otherwise ([Gap Filling](fill-and-clean.md#choosing-the-fill-engine---repeat_filler_engine)).
 - **`--array FILE`** works. Each query gets its own GPU task, so queries run side by side when several GPUs are free.
 - **`--dense_windows`, `--mask_reference_regions_bed` and `--force_array_masking`** work as with `hspz` ([Close Species & Repeat Masking](close-species-and-masking.md)); the results are in `02_alignz/dense_windows/`.
-- There are no segments, so `--save_segments` and `--from segments` do not apply. `--save_psl` publishes `02_alignz/psl/`.
+- There are no segments, so `--save_segments` and `--from segments` do not apply. `--save_psl` also writes the alignments as PSL, in `02_alignz/psl/`; nothing reads them.
+- `--lastz_q` sets the scores of `axtChain`, which does not run here: the pipeline stops if it is given with `--aligner alignz`.
 
 ### Differences from a run with `hspz`
 
-A few final chains can differ. Every difference found lies inside a filled gap and has one of two reasons:
+#### Chains
+
+`alignZ` chains by the method of `axtChain` 482: the same blocks, scores, gap costs and order. It leaves out four faults of `axtChain`, so some chains differ. In human × mouse (hg38 chr1, chr6 and chr19), about 98% of the chains are identical and 99.5% to 99.7% of the aligned bases are the same. After the anti-repeat filter, the best chain at a reference base gives the same mouse base for 99.83% to 99.98% of them. All differences come from these faults:
+
+- **A long block is thrown away.** Where a block was already cut at its start and the next one overlaps all that is left, `axtChain` drops the next block, however long. Its bases are in no chain. `alignZ` drops the rest of the first block.
+- **A better chain is missed.** `axtChain` stops looking for the best predecessor of a block too early when overlapping blocks can lose bad ends to each other.
+- **Two rare ones.** A block with a negative score can start a chain for free, and a block inside another one can be joined to it when the chain scores more than 100,000,000. The first changed one chain in 3.7 million, the second none.
+
+#### Filled gaps
+
+A few chains also differ inside a filled gap, for one of two reasons:
 
 - **Ties in the gap filling.** Several mini chains of a gap can have the same best score. One of them is inserted, and which one depends on the order they come in. Of the 1,621,195 final chains of medaka × zebrafish, 23 differ, each inside one filled gap.
 - **Arrays longer than about 65 kb** (`--force_array_masking`). `lastz` notes how far it has looked at each diagonal in a table of 65,536 entries. In a gap with more bases than that, two diagonals can share an entry and hide each other's matches; `alignz` finds them.

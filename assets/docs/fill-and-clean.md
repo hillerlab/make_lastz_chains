@@ -1,16 +1,17 @@
 # Chain Building, Gap Filling & Cleaning
 
-After alignment produces PSL files, all backends run the exact same downstream stages to build, refine, clean, and summarize the final chains.
+After alignment, all backends run the same downstream stages to build, refine, clean, and summarize the final chains. One step differs: `alignz` makes the chains itself, so it starts at the anti-repeat filter (step 4 below).
 
 ---
 
 ## 1. Chain Building (`CHAIN_BUILD`)
 
-1. **Split by reference chromosome (`PSLTOOLS_SPLIT`):** Groups CPU `lastz` and `kegalign` alignments by reference chromosome. (`hspz` and `alignz` already write PSL per chromosome and skip this step.)
+1. **Split by reference chromosome (`PSLTOOLS_SPLIT`):** Groups CPU `lastz` and `kegalign` alignments by reference chromosome. (`hspz` already writes PSL per chromosome and skips this step.)
 2. **Bundle chromosomes:** Groups chromosomes into work bundles of up to `--bundle_psl_max_bases` bp (default `1000000`, max 1,000 chromosomes per bundle) without copying any PSL files.
 3. **Link alignments into chains (`AXT_CHAIN`):** Streams each bundle into UCSC `axtChain`, joining alignment blocks in the same order and orientation separated by gaps into ordered chains.
    - `--min_chain_score` (default `1000`): discard chains scoring below this value.
    - `--chain_linear_gap` (`loose` default, or `medium`): gap penalty model. **Linear gap** sets the score cost for insertions/deletions as a piecewise-linear function of gap length (`loose` is more permissive for distant species like human–mouse; `medium` penalizes large gaps more strictly for closer species).
+   - `alignz` uses the same two options and the same method inside its GPU task, from memory. It needs no PSL files, no bundles and no `axtChain` jobs ([how its chains differ](aligners.md#chains)).
 4. **Filter repeat-dominated chains (`CHAINTOOLS_ANTIREPEAT`):** Removes chains built almost entirely from repetitive or low-complexity sequence.
 5. **Merge (`CHAINTOOLS_MERGE`):** Combines all bundles into one sorted, compressed chain (`*.all.chain.gz`). Automatically spills sorted runs to disk at half the task's memory (`--max-gb`) to stay within RAM limits on giant genomes.
 

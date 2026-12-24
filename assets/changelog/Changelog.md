@@ -52,7 +52,9 @@ Added `--aligner alignz`: [alignZ](https://github.com/hillerlab/alignZ) does the
 
 ### alignZ backend
 
-- `--aligner alignz` runs `ALIGNZ` (`subworkflows/local/alignz_alignment/`), one GPU task per query. It finds anchors as hspZ does, extends them as `lastz` does, and writes the PSL files per reference chromosome that chain building reads. `HSPZ`, `DENSE_WINDOWS`, `EXTRACT_CHROMS` and the `LASTZ_SEGMENTED` jobs are not needed.
+- `--aligner alignz` runs `ALIGNZ` (`subworkflows/local/alignz_alignment/`), one GPU task per query. It finds anchors as hspZ does, extends them as `lastz` does, and chains them as `axtChain` does. `HSPZ`, `DENSE_WINDOWS`, `EXTRACT_CHROMS`, and the `LASTZ_SEGMENTED` and `AXT_CHAIN` jobs are not needed, and no PSL is written: `CHAIN_BUILD` starts at the anti-repeat filter.
+- The chains leave out four faults of `axtChain` 482, so about 2% of them differ from a run with another aligner ([why, and by how much](../docs/aligners.md#chains)).
+- `--lastz_q` (scores for `axtChain`) stops the run with `--aligner alignz`.
 - K, L, H and Y (`--lastz_k`, `--lastz_l`, `--lastz_h`, `--lastz_y`) mean what they mean for the other aligners.
 - `--dense_windows` works with the same rule and thresholds, inside `ALIGNZ`. Reports and regions are published in `02_alignz/dense_windows/`.
 - `--mask_reference_regions_bed` is soft-masked into the reference before seeding.
@@ -71,7 +73,7 @@ Added `--aligner alignz`: [alignZ](https://github.com/hillerlab/alignZ) does the
 
 ### Results
 
-Runs with `--aligner alignz` on one NVIDIA A100 with 40 CPUs, against finished chains made with `hspz` and `lastz`:
+Runs with `--aligner alignz` on one NVIDIA A100 with 40 CPUs, against finished chains made with `hspz` and `lastz`. In these runs `axtChain` still made the chains:
 
 - **Whole pipeline, medaka × zebrafish** (HLoryLati4 × danRer11, `--dense_windows filter`): both have 1,621,195 final chains, and 1,621,172 of them are identical in score, place and blocks. The other 23 are at the same places, and each differs inside one filled gap (2,453 against 2,444 aligned bp in all). In 20 of these gaps several mini chains have the same best score, and another one of them was taken. In the other 3, `alignz` has the mini chain that `lastz` makes of the gap alone.
 - It took 8 minutes from the genomes to the final chains: 44 s for the alignment and 2 minutes for 749,921 gaps. The run used 0.5 CPU hours; the one with `hspz` and `lastz` had used 8.7.
@@ -81,7 +83,7 @@ Runs with `--aligner alignz` on one NVIDIA A100 with 40 CPUs, against finished c
 ### Tests
 
 - `assets/tests/ci/compare_alignz.sh`: the bundled genomes with `hspz` and with `alignz`, plain, with a known array and with found ones, must give the same final chains, regions and array gaps.
-- `assets/tests/ci/compare.sh` checks that `ALIGNZ` passes the four thresholds.
+- `assets/tests/ci/compare.sh` checks that `ALIGNZ` passes the four thresholds and the options of the chaining.
 - Profile `test_alignz`.
 
 ---

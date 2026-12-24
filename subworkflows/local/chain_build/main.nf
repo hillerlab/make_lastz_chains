@@ -11,7 +11,10 @@ Distributed under the terms of the Apache License, Version 2.0.
     2. bundling       — group chromosome PSL files by total base count; planned
                         here from chrom.sizes, no PSL is copied
     3. AXT_CHAIN      — stream each bundle's files into axtChain (parallel)
-    4. CHAINTOOLS_MERGE — merge all chain files into one compressed chain
+    4. CHAINTOOLS_ANTIREPEAT — drop the chains that are mostly repeats
+    5. CHAINTOOLS_MERGE — merge all chain files into one compressed chain
+
+    alignZ makes the chains itself: they enter at step 4.
 
     One item per query flows through every step (meta.query keys it, so any
     number of queries can share a run); each step reads its own query's .2bit.
@@ -72,6 +75,7 @@ workflow CHAIN_BUILD {
     take:
     psl_files              // tuple per query: (meta(id, query), [psl files]) — split here
     psl_by_chrom           // tuple per file:  (meta(id, query), reference chrom, psl[.gz]) — already split
+    chains                 // tuple per file:  (meta(id, query), chain) — already chained
     reference_twobit       // path
     reference_chrom_sizes  // path
     query_genomes          // tuple per query: (query_name, twobit, chrom_sizes)
@@ -117,6 +121,7 @@ workflow CHAIN_BUILD {
 
     // ── Run anti repeat on each chain ─────────────────────────────────────────
     ch_chains = AXT_CHAIN.out.chain
+        .mix( chains )
         .map { meta, chain -> [ meta.query, meta, chain ] }
         .combine( query_genomes, by: 0 )
         .multiMap { _q, meta, chain, twobit, _sizes ->
