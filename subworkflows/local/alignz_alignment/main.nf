@@ -71,6 +71,7 @@ workflow ALIGNZ_ALIGNMENT {
         params.array_min_anchors,
         params.min_chain_score,
         params.chain_linear_gap,
+        params.alignz_chain_rule,
         params.save_psl
     )
     ch_versions = ALIGNZ.out.versions

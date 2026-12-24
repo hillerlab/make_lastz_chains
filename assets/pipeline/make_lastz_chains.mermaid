@@ -49,7 +49,7 @@ flowchart TD
   ALIGNER -- "lastz / default" --> PART_REF["PARTITION_REFERENCE: partition reference using seq1_chunk, seq1_lap"]
   ALIGNER -- "lastz / default" --> PART_QUERY["PARTITION_QUERY: partition query using seq2_chunk, seq2_lap"]
   ALIGNER -- "hspz" --> HSPZ["HSPZ [GPU]: seed and filter HSPs, one task for all --array queries; outputs *.segments"]
-  ALIGNER -- "alignz" --> ALIGNZ["ALIGNZ [GPU]: seed, filter and extend in one task per query; *.psl by reference chromosome"]
+  ALIGNER -- "alignz" --> ALIGNZ["ALIGNZ [GPU]: seed, filter, extend and chain in one task per query; one chain file"]
   ALIGNER -- "kegalign" --> KEGALIGN["KEGALIGN_ALIGNMENT [GPU]: seeding, then CPU lastz per partition"]
 
   %% -------------------------
@@ -96,14 +96,14 @@ flowchart TD
   KEGALIGN --> PSL_SPLIT
   PSL_SPLIT --> PSL_BUNDLE["Bundle chromosomes by total base count (bundle_psl_max_bases)"]
   SEG_LASTZ --> PSL_BUNDLE
-  ALIGNZ --> PSL_BUNDLE
   REF_PREP --> PSL_BUNDLE
 
   PSL_BUNDLE --> AXT_CHAIN["AXT_CHAIN: axtChain -psl with min_chain_score, chain_linear_gap, optional lastz_q"]
   REF_PREP --> AXT_CHAIN
   QUERY_PREP --> AXT_CHAIN
 
-  AXT_CHAIN --> ANTIREPEAT["CHAINTOOLS_ANTIREPEAT: chaintools antirepeat on each bundle chain"]
+  AXT_CHAIN --> ANTIREPEAT["CHAINTOOLS_ANTIREPEAT: chaintools antirepeat on each chain file"]
+  ALIGNZ --> ANTIREPEAT
   REF_PREP --> ANTIREPEAT
   QUERY_PREP --> ANTIREPEAT
 
@@ -113,7 +113,7 @@ flowchart TD
   ALL_CHAIN --> SKIP_FILL{"params.skip_fill_chains?"}
   SKIP_FILL -- "false" --> FILL_ENGINE{"params.repeat_filler_engine?"}
   FILL_ENGINE -- "hspz" --> FILL_HSPZ["FILL_CHAINS_HSPZ: GPU seeding of every gap, lastz extension, splice, score, merge"]
-  FILL_ENGINE -- "alignz / default with aligner alignz" --> FILL_ALIGNZ["FILL_CHAINS_ALIGNZ: every gap seeded and extended in one GPU task, axtChain, splice, score, merge"]
+  FILL_ENGINE -- "alignz / default with aligner alignz" --> FILL_ALIGNZ["FILL_CHAINS_ALIGNZ: every gap seeded, extended and chained in one GPU task, splice, score, merge"]
   FILL_ENGINE -- "lastz / default" --> SPLIT_FILL["CHAINTOOLS_SPLIT: split merged chain into num_fill_jobs chunks"]
   SPLIT_FILL --> FILL_CHUNKS["Flatten split chain chunks"]
   FILL_CHUNKS --> REPEAT_FILLER["REPEAT_FILLER: repeat_filler gap filling per chunk"]

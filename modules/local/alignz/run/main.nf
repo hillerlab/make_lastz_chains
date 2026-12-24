@@ -45,6 +45,7 @@ process ALIGNZ {
     val   array_min_anchors              // the threshold of the array check
     val   min_chain_score
     val   chain_linear_gap               // loose | medium
+    val   chain_rule                     // axtchain | trim
     val   save_psl
 
     output:
@@ -78,7 +79,7 @@ process ALIGNZ {
       --ydrop ${lastz_y} \\
       -r ${reference_twobit} \\
       -q ${query_twobit} \\
-      --chain-rule axtchain \\
+      --chain-rule ${chain_rule} \\
       --chain-gap ${chain_linear_gap} \\
       --chain-min-score ${min_chain_score} \\
       ${psl} \\

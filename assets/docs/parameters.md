@@ -62,6 +62,7 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 |---|---|---|
 | `min_chain_score` | `1000` | Minimum chain score for `axtChain`, gap-fill selection, and final chain filtering |
 | `chain_linear_gap` | `loose` | Linear gap model for `axtChain` and `chainc`: `loose` or `medium` |
+| `alignz_chain_rule` | `axtchain` | How `alignz` chains the alignment and the filled gaps: `axtchain`, or `trim`, which also [trims chains that lost their start](aligners.md#chains). Arrays (`force_array_masking`) are always chained by `axtChain` |
 | `bundle_psl_max_bases` | `1000000` | Max total reference bases per `axtChain` bundle (max 1,000 chromosomes per bundle) |
 | `skip_fill_chains` | `false` | Skip the gap-filling stage |
 | `repeat_filler_engine` | `null` | Gap-fill engine: `lastz` (CPU RepeatFiller), `hspz` (GPU `hspZ --paired`, 1 GPU) or `alignz` (GPU, 1 GPU). `null`: `alignz` with `--aligner alignz`, else `lastz` |

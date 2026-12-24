@@ -88,10 +88,13 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner alig
 - **A better chain is missed.** `axtChain` stops looking for the best predecessor of a block too early when overlapping blocks can lose bad ends to each other.
 - **Two rare ones.** A block with a negative score can start a chain for free, and a block inside another one can be joined to it when the chain scores more than 100,000,000. The first changed one chain in 3.7 million, the second none.
 
+One weakness of the method stays by default, because `axtChain` has it too: when a better chain takes the start of a chain, the rest is kept as it is, also when its first blocks now cost more than they bring. `--alignz_chain_rule trim` lets such a chain start where it scores most, and leaves the blocks before that for other chains. In human × mouse this changes 2% to 5% of the chains. Every chain keeps its end and scores as much as before or more. It is there to compare: a higher score is not proof of a better chain.
+
 #### Filled gaps
 
-A few chains also differ inside a filled gap, for one of two reasons:
+A few chains also differ inside a filled gap, for one of three reasons:
 
+- **The same faults of `axtChain`.** `alignz` chains the gaps itself as well. In 1,764 filled gaps of human chr19 × mouse chr7, 8 chains differed, and all 8 scored more than those of `axtChain`.
 - **Ties in the gap filling.** Several mini chains of a gap can have the same best score. One of them is inserted, and which one depends on the order they come in. Of the 1,621,195 final chains of medaka × zebrafish, 23 differ, each inside one filled gap.
 - **Arrays longer than about 65 kb** (`--force_array_masking`). `lastz` notes how far it has looked at each diagonal in a table of 65,536 entries. In a gap with more bases than that, two diagonals can share an entry and hide each other's matches; `alignz` finds them.
 

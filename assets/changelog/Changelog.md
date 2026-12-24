@@ -54,6 +54,7 @@ Added `--aligner alignz`: [alignZ](https://github.com/hillerlab/alignZ) does the
 
 - `--aligner alignz` runs `ALIGNZ` (`subworkflows/local/alignz_alignment/`), one GPU task per query. It finds anchors as hspZ does, extends them as `lastz` does, and chains them as `axtChain` does. `HSPZ`, `DENSE_WINDOWS`, `EXTRACT_CHROMS`, and the `LASTZ_SEGMENTED` and `AXT_CHAIN` jobs are not needed, and no PSL is written: `CHAIN_BUILD` starts at the anti-repeat filter.
 - The chains leave out four faults of `axtChain` 482, so about 2% of them differ from a run with another aligner ([why, and by how much](../docs/aligners.md#chains)).
+- `--alignz_chain_rule trim` changes one more thing, to compare: a chain that lost its start to a better one starts where it scores most. The default, `axtchain`, keeps it as `axtChain` does.
 - `--lastz_q` (scores for `axtChain`) stops the run with `--aligner alignz`.
 - K, L, H and Y (`--lastz_k`, `--lastz_l`, `--lastz_h`, `--lastz_y`) mean what they mean for the other aligners.
 - `--dense_windows` works with the same rule and thresholds, inside `ALIGNZ`. Reports and regions are published in `02_alignz/dense_windows/`.
@@ -63,7 +64,7 @@ Added `--aligner alignz`: [alignZ](https://github.com/hillerlab/alignZ) does the
 
 ### Gap filling with alignZ
 
-- New engine `--repeat_filler_engine alignz`: the gaps `FILL_GAPS` selects are seeded and extended in one GPU task (`ALIGNZ_FILL`), then chained per shard (`FILL_AXT_CHAIN`) and spliced (`FILL_SPLICE`). It works with every aligner.
+- New engine `--repeat_filler_engine alignz`: the gaps `FILL_GAPS` selects are seeded, extended and chained in one GPU task (`ALIGNZ_FILL`), then spliced (`FILL_SPLICE`). `axtChain` does not run. It works with every aligner.
 - `--repeat_filler_engine` has no fixed default any more (`null`): `alignz` with `--aligner alignz`, `lastz` with the others, as before. A params file copied from 4.1.0 says `"lastz"` and keeps the CPU fill: take the line out.
 
 ### Array filling with alignZ

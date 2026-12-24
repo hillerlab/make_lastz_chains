@@ -5,15 +5,14 @@ Distributed under the terms of the Apache License, Version 2.0.
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    ALIGNZ_FILL — aligns every fill gap of one query, seeds to alignments, in one
-    GPU task (--repeat_filler_engine alignz).
+    ALIGNZ_FILL — aligns and chains every fill gap of one query, seeds to mini
+    chains, in one GPU task (--repeat_filler_engine alignz).
 
     alignz pairs compares record i of the targets only with record i of the
     queries; a gap's alignments are those of lastz on its two records with
-    RepeatFiller's K and L. The records come out in input order and are named
-    <shard>_<gap>, so each shard's alignments are contiguous and are split back
-    into one .axt per shard (an empty one when no gap of a shard aligns) for
-    FILL_AXT_CHAIN.
+    RepeatFiller's K and L. It chains each gap's alignments on the CPUs when the
+    GPU is done, a second or so for a whole genome, so no axtChain task has to
+    follow. RepeatFiller's axtChain settings: loose gap costs, 1000 at least.
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -30,18 +29,17 @@ process ALIGNZ_FILL {
     tuple val(meta), path(targets, stageAs: 'shards/*'), path(queries, stageAs: 'shards/*')
     val   lastz_k                        // fill_lastz_k = --hspthresh
     val   lastz_l                        // fill_lastz_l = --gappedthresh
+    val   chain_rule                     // axtchain | trim
 
     output:
-    tuple val(meta), path("axt/*.axt"), emit: axt
-    path  "versions.yml",               emit: versions
+    tuple val(meta), path("${meta.id}.mini.chain"), emit: chain
+    path  "versions.yml",                           emit: versions
 
     script:
     def args = task.ext.args ?: ''
     """
     cat \$(ls shards/*.t.fa | sort) > targets.fa
     cat \$(ls shards/*.q.fa | sort) > queries.fa
-    mkdir axt
-    for t in shards/*.t.fa; do : > "axt/\$(basename "\$t" .t.fa).axt"; done
 
     if [ -s queries.fa ]; then
         alignz \\
@@ -52,13 +50,12 @@ process ALIGNZ_FILL {
           --gappedthresh ${lastz_l} \\
           -r targets.fa \\
           -q queries.fa \\
-          -o fill.axt
-
-        # A block is a header line (number, target, ...), two rows and an empty line.
-        awk '/^[0-9]/ { split(\$2, a, "_"); f = "axt/shard_" a[1] ".axt"
-                        if (f != last) { if (last != "") close(last); last = f } }
-             f != ""  { print >> f }' fill.axt
-        rm fill.axt
+          --chain-rule ${chain_rule} \\
+          --chain-gap loose \\
+          --chain-min-score 1000 \\
+          --emit-chains ${meta.id}.mini.chain
+    else
+        : > ${meta.id}.mini.chain
     fi
     rm targets.fa queries.fa
 
@@ -70,8 +67,7 @@ process ALIGNZ_FILL {
 
     stub:
     """
-    mkdir axt
-    for t in shards/*.t.fa; do : > "axt/\$(basename "\$t" .t.fa).axt"; done
+    touch ${meta.id}.mini.chain
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

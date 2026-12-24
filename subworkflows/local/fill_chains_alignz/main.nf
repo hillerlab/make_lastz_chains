@@ -10,10 +10,9 @@ Distributed under the terms of the Apache License, Version 2.0.
 
     Steps:
     1. FILL_GAPS        — one record pair per fillable gap, cut into shards
-    2. ALIGNZ_FILL      — every gap of the query aligned in one GPU task
-    3. FILL_AXT_CHAIN   — axtChain per shard, all shards in one task
-    4. FILL_SPLICE      — best mini chain per gap into the merged chain
-    5. CHAINTOOLS_SCORE + CHAINTOOLS_MERGE_FILLED_CHAINS, as on the other engines
+    2. ALIGNZ_FILL      — every gap of the query aligned and chained in one GPU task
+    3. FILL_SPLICE      — best mini chain per gap into the merged chain
+    4. CHAINTOOLS_SCORE + CHAINTOOLS_MERGE_FILLED_CHAINS, as on the other engines
 
     One item per query flows through (meta.query keys it).
 
@@ -23,7 +22,6 @@ Distributed under the terms of the Apache License, Version 2.0.
 
 include { FILL_GAPS        } from '../../../modules/local/fill_gaps/main'
 include { ALIGNZ_FILL      } from '../../../modules/local/alignz/fill/main'
-include { FILL_AXT_CHAIN   } from '../../../modules/local/fill_axt_chain/main'
 include { FILL_SPLICE      } from '../../../modules/local/fill_splice/main'
 include { CHAINTOOLS_SCORE } from '../../../modules/local/chaintools/score/main'
 include { CHAINTOOLS_MERGE as CHAINTOOLS_MERGE_FILLED_CHAINS } from '../../../modules/local/chaintools/merge/main'
@@ -60,16 +58,13 @@ workflow FILL_CHAINS_ALIGNZ {
         FILL_GAPS.out.shards,
         params.fill_lastz_k,
         params.fill_lastz_l,
-    )
-
-    FILL_AXT_CHAIN (
-        FILL_GAPS.out.shards.join( ALIGNZ_FILL.out.axt )
+        params.alignz_chain_rule,
     )
 
     FILL_SPLICE (
         merged_chain
             .join( FILL_GAPS.out.gaps )
-            .join( FILL_AXT_CHAIN.out.chain ),
+            .join( ALIGNZ_FILL.out.chain ),
         params.fill_insert_chain_min_score,
     )
 
@@ -96,7 +91,6 @@ workflow FILL_CHAINS_ALIGNZ {
     chain_gz = CHAINTOOLS_MERGE_FILLED_CHAINS.out.chain_gz
     versions = FILL_GAPS.out.versions
                  .mix( ALIGNZ_FILL.out.versions,
-                       FILL_AXT_CHAIN.out.versions,
                        FILL_SPLICE.out.versions,
                        CHAINTOOLS_SCORE.out.versions,
                        CHAINTOOLS_MERGE_FILLED_CHAINS.out.versions )

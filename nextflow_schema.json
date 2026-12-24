@@ -114,7 +114,7 @@
                     "type": "integer",
                     "default": 100,
                     "minimum": 1,
-                    "description": "--repeat_filler_engine hspz and alignz: shards the chain gaps are cut into, one LASTZ_FILL task (hspz) or one axtChain call (alignz) each. The result does not depend on it.",
+                    "description": "--repeat_filler_engine hspz and alignz: shards the chain gaps are cut into, one LASTZ_FILL task each (hspz), or only a unit of FILL_GAPS's work (alignz). The result does not depend on it.",
                     "fa_icon": "fas fa-th-large"
                 },
                 "mask_reference_regions_bed": {
@@ -335,6 +335,12 @@
                     "enum": ["loose", "medium"],
                     "description": "Linear gap model to use: 'loose' (default) or 'medium'."
                 },
+                "alignz_chain_rule": {
+                    "type": "string",
+                    "default": "axtchain",
+                    "enum": ["axtchain", "trim"],
+                    "description": "How alignZ chains: 'axtchain' (default) as axtChain without its faults, or 'trim': a chain that lost its start to a better one then also starts where it scores most."
+                },
                 "chaining_memory": {
                     "type": "integer",
                     "default": 50,
@@ -360,7 +366,7 @@
                 "repeat_filler_engine": {
                     "type": "string",
                     "enum": ["lastz", "hspz", "alignz"],
-                    "description": "Fill engine; not set: 'alignz' with --aligner alignz, 'lastz' with the others. 'lastz' runs RepeatFiller (one lastz + axtChain per chain gap). 'hspz' writes every fillable gap as a record pair, seeds all of them on the GPU with hspZ --paired (>= 0.0.6, K = fill_lastz_k), extends from those anchors with lastz (L = fill_lastz_l) and chains per shard with axtChain on the shard FASTAs; gaps, not chains, are split over fill_hspz_shards shards. 'alignz' does the same with the seeding and the extension in one GPU task. hspz and alignz need -profile gpu or zluda; each works with any aligner.",
+                    "description": "Fill engine; not set: 'alignz' with --aligner alignz, 'lastz' with the others. 'lastz' runs RepeatFiller (one lastz + axtChain per chain gap). 'hspz' writes every fillable gap as a record pair, seeds all of them on the GPU with hspZ --paired (>= 0.0.6, K = fill_lastz_k), extends from those anchors with lastz (L = fill_lastz_l) and chains per shard with axtChain on the shard FASTAs; gaps, not chains, are split over fill_hspz_shards shards. 'alignz' does the same with the seeding, the extension and the chaining in one GPU task. hspz and alignz need -profile gpu or zluda; each works with any aligner.",
                     "fa_icon": "fas fa-microchip"
                 },
                 "skip_fill_unmask": {

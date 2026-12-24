@@ -31,7 +31,7 @@ All three engines select the exact same gaps and produce matching chains. The de
 |---|---|---|---|
 | `lastz` | CPU | Splits chains into chunks (`CHAINTOOLS_SPLIT`) and runs `repeat_filler` (`lastz \| axtChain \| chainSort`) per gap | `--num_fill_jobs` (default `1000`) |
 | `hspz` | 1 NVIDIA GPU + CPU | Extracts every gap as a sequence pair (`FILL_GAPS`), seeds all gaps in one GPU `hspZ run --paired` call (`HSPZ_FILL`), extends per shard (`LASTZ_FILL`), and splices (`FILL_SPLICE`) | `--fill_hspz_shards` (default `100`) |
-| `alignz` | 1 NVIDIA GPU + CPU | The same sequence pairs (`FILL_GAPS`), seeded and extended in one GPU task (`ALIGNZ_FILL`), then chained (`FILL_AXT_CHAIN`) and spliced (`FILL_SPLICE`) | `--fill_hspz_shards` (default `100`) |
+| `alignz` | 1 NVIDIA GPU + CPU | The same sequence pairs (`FILL_GAPS`), seeded, extended and chained in one GPU task (`ALIGNZ_FILL`), then spliced (`FILL_SPLICE`) | `--fill_hspz_shards` (default `100`) |
 
 ```bash
 # GPU-accelerated gap filling (works with any --aligner; requires -profile ...,gpu or zluda)

@@ -35,12 +35,23 @@ if ! grep -q -- '--strand=' modules/local/lastz_segmented/main.nf; then
   FAIL=1
 fi
 for flag in '--hspthresh ${lastz_k}' '--gappedthresh ${lastz_l}' '--inner ${lastz_h}' '--ydrop ${lastz_y}' \
-            '--chain-rule axtchain' '--chain-gap ${chain_linear_gap}' '--chain-min-score ${min_chain_score}'; do
+            '--chain-rule ${chain_rule}' '--chain-gap ${chain_linear_gap}' '--chain-min-score ${min_chain_score}'; do
   if ! grep -Fq -- "$flag" modules/local/alignz/run/main.nf; then
     echo "!! ALIGNZ must pass $flag"
     FAIL=1
   fi
 done
+for flag in '--hspthresh ${lastz_k}' '--gappedthresh ${lastz_l}' '--chain-rule ${chain_rule}' '--chain-gap loose' \
+            '--chain-min-score 1000'; do
+  if ! grep -Fq -- "$flag" modules/local/alignz/fill/main.nf; then
+    echo "!! ALIGNZ_FILL must pass $flag"
+    FAIL=1
+  fi
+done
+if ! grep -Eq "^ *alignz_chain_rule *= *'axtchain'$" nextflow.config; then
+  echo "!! the default of alignz_chain_rule must be axtchain"
+  FAIL=1
+fi
 if [ "$FAIL" -eq 0 ]; then
   echo "   hspZ --hspthresh / LASTZ_SEGMENTED L+strand / alignZ K L H Y and chaining   OK"
 fi
