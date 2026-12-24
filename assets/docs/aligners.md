@@ -78,7 +78,7 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner alig
 
 ### Differences from a run with `hspz`
 
-The chains before the fill steps are the same. After them a few can differ, for two reasons:
+A few final chains can differ. Every difference found lies inside a filled gap and has one of two reasons:
 
 - **Ties in the gap filling.** Several mini chains of a gap can have the same best score. One of them is inserted, and which one depends on the order they come in. Of the 1,621,195 final chains of medaka × zebrafish, 23 differ, each inside one filled gap.
 - **Arrays longer than about 65 kb** (`--force_array_masking`). `lastz` notes how far it has looked at each diagonal in a table of 65,536 entries. In a gap with more bases than that, two diagonals can share an entry and hide each other's matches; `alignz` finds them.
