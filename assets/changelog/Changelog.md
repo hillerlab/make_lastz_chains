@@ -93,6 +93,15 @@ Added `--force_array_masking` (opt-in): satellite arrays are masked in both geno
 - Tested on 25.04, 25.10, 26.04 and 26.10; hspZ and KegAlign on an A100 with 25.10.4 and 26.10.6.
 - `-resume` keeps finished work after this update, but not from Nextflow 25 to 26: finish a run on the version it started with.
 
+### Container image
+
+- **Pipeline image 4.1.0** (`ghcr.io/hillerlab/make_lastz_chains`, hillerlab/containers PR #77). `assets/image/Dockerfile` matches the containers repo's file except for its source paths.
+  - **chainc 0.0.4,** which `CHAINC` needs to clean assemblies whose sequences are all named `*_hap*`.
+  - **chaintools 0.0.15,** installed with `--features cli,gzip,zstd,bam,table`: `--all-features` would now also build DuckDB, for several minutes.
+  - `dense_fill.py`, which `--force_array_masking` runs.
+- With it, `07_final/*.allfilled.chain.gz` keeps the comment lines of the cleaned chain (`##matrix=...`, `##gapPenalties=...`), as the chain files of UCSC have them. The chains are the same. The e2e golden has the two lines now, and `compare_dense_fill.sh` skips them.
+- **Order of release.** Publish chaintools 0.0.15, then the pipeline image, before this version reaches users or CI. With the 4.0.0 image the e2e golden differs by the two comment lines.
+
 ---
 
 # 4.0.0

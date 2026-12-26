@@ -22,7 +22,7 @@ src, out = sys.argv[1:3]
 chains, cur = [], None
 for line in open(src):
     p = line.split()
-    if not p:
+    if not p or p[0].startswith("#"):
         continue
     if p[0] == "chain":
         cur = [p, []]; chains.append(cur)
@@ -90,7 +90,7 @@ def load(run):
     out = []
     for line in gzip.open(glob.glob(W + "/out_%s/07_final/*.allfilled.chain.gz" % run)[0], "rt"):
         p = line.split()
-        if not p:
+        if not p or p[0].startswith("#"):
             continue
         if p[0] == "chain":
             cur = [tuple(p[2:12]), []]; out.append(cur)
