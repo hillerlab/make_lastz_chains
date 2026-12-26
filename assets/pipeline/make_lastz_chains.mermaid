@@ -153,7 +153,7 @@ flowchart TD
   CLEANER --> FILTER["CHAINTOOLS_FILTER: filter by min_chain_score and gzip"]
   SKIP_CLEAN -- "true" --> FILTER
   FILTER --> FINAL["Emit final_chain: 07_final/*.allfilled.chain.gz"]
-  FINAL --> STATS["CHAINTOOLS_STATS; CHAINTOOLS_COVERAGE with --annotation"]
+  FINAL --> STATS["CHAINTOOLS_STATS; CHAINTOOLS_COVERAGE with --annotation; CHAINTOOLS_CONVERT with --parquet_convert"]
 
   %% -------------------------
   %% Checkpoints from hspZ segments and from axtChain bundles

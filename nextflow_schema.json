@@ -149,6 +149,11 @@
                     "description": "Also publish the alignment PSL (02_lastz_psl/, 02_kegalign_psl/, 02_hspz/psl/, 02_alignz/psl/, 03_psl/) as symlinks into the work directory. Nothing in the pipeline reads them back, and on close species they can reach hundreds of GB.",
                     "fa_icon": "fas fa-save"
                 },
+                "parquet_convert": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also write the final chains as a Parquet table sorted by reference position (07_final/parquet/*.parquet), for chaintools query, depth and sql, DuckDB or Polars. Needs chaintools 0.0.15 or newer."
+                },
                 "use_container": {
                     "type": "boolean",
                     "default": true,

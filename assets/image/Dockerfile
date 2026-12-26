@@ -17,10 +17,10 @@ RUN cargo install \
         --version 0.0.34 \
         chromsize \
     && cargo install \
-        --all-features \
+        --features cli,gzip,zstd,bam,table \
         --locked \
         --root /opt/rust-tools \
-        --version 0.0.14 \
+        --version 0.0.15 \
         chaintools \
     && cargo install \
         --all-features \
@@ -204,6 +204,7 @@ RUN chmod 0755 \
     && chaintools --version \
     && chaintools stats --help >/dev/null \
     && chaintools coverage --help >/dev/null \
+    && chaintools query --help >/dev/null \
     && chromsize --version \
     && psltools --version \
     && chainc --version \

@@ -82,10 +82,24 @@ Runs with `--aligner alignz` on one NVIDIA A100 with 40 CPUs, against finished c
 - **Array filling of a finished chain, hs1 × HLnomLeu4** (gibbon): the same regions and the same 70 gaps, and 14,859,441 of 14,859,499 final chains are identical. The other 58 lie in 6 gaps with long satellite arrays, where `lastz` misses matches (next point). The whole patch took 14 minutes, 138 s of them on the GPU. `lastz` had needed 69 s for these gaps, so `alignz` saves no time there. It is meant for gaps that take `lastz` hours; their time is not measured yet.
 - `lastz` notes how far it has looked at each diagonal in a table of 65,536 entries. In a gap with more bases than that, two diagonals can share an entry and hide each other's matches. `alignz` has no such limit. With a larger table (`make CPPFLAGS=-Ddiag_hash_size=33554432`) `lastz` 1.04.60 gives the alignments of `alignz` in all 70 gaps.
 
+### Final chains as a table
+
+- `--parquet_convert` (default `false`): `CHAINTOOLS_CONVERT` (`modules/local/chaintools/convert/`) also writes the final chains as a Parquet table sorted by reference position, `07_final/parquet/<reference>.<query>.allfilled.parquet`. It takes the same final chain as `CHAINTOOLS_STATS` and runs beside it: in full runs, with `--array` and from every `--from` checkpoint.
+- `chaintools query`, `depth` and `sql`, DuckDB and Polars find a region in the table without reading the rest ([examples](../docs/fill-and-clean.md#4-final-filtering--qc)). `chaintools convert --to chain` gives the chain file back.
+
+### Container image
+
+- **chaintools 0.0.15** in `assets/image/Dockerfile`, which `--parquet_convert` needs. It is installed with `--features cli,gzip,zstd,bam,table`: `--all-features` would now also build DuckDB, for several minutes.
+- With it, two published files change, whatever the options are:
+  - `07_final/*.allfilled.chain.gz` keeps the comment lines of the cleaned chain (`##matrix=...`, `##gapPenalties=...`), as the chain files of UCSC have them. The chains are the same.
+  - `07_final/stats/*.stats.txt` says `reference` instead of `target` in the names of its rows, columns and sections. The values are the same.
+- **Order of release.** Publish chaintools 0.0.15, then the pipeline image, before this version reaches users or CI. With chaintools 0.0.14, `CHAINTOOLS_CONVERT` stops with `invalid value 'table'`, and the e2e golden differs by the two comment lines.
+
 ### Tests
 
 - `assets/tests/ci/compare_alignz.sh`: the bundled genomes with `hspz` and with `alignz`, plain, with a known array and with found ones, must give the same final chains, regions and array gaps.
 - `assets/tests/ci/compare.sh` checks that `ALIGNZ` passes the four thresholds and the options of the chaining.
+- `assets/tests/ci/compare.sh` also writes the Parquet table, turns it back into chains and compares them with the golden final chain. That golden has the two comment lines now.
 - Profile `test_alignz`.
 
 ---

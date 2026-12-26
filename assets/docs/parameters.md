@@ -18,6 +18,7 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 | `use_container` | `true` | `true`: unified pipeline container (`NXF_CONTAINER_IMAGE`); `false`: per-module containers |
 | `save_psl` | `false` | Publish alignment PSL symlinks (`02_*_psl/`, `02_hspz/psl/`, `02_alignz/psl/`, `03_psl/`) |
 | `save_segments` | `false` | Publish `02_hspz/segments/` symlinks (needed to resume with `--from segments`) |
+| `parquet_convert` | `false` | Also write the final chains as a [Parquet table](fill-and-clean.md#4-final-filtering--qc) (`07_final/parquet/`) |
 | `reference_cache_dir` | `""` | Shared `storeDir` directory caching reference-only outputs across runs |
 | `from` | `null` | Checkpoint entry: `segments`, `chain_antirepeat`, `fill_chains`, or `clean_chains` |
 | `segments_path` | `null` | Directory of `*.segments` files (required for `--from segments`) |
@@ -113,6 +114,7 @@ results/
 ├── 06_cleaned_chains/          *.chain, *.removed.bed, *.new_chain_ids.txt
 ├── 07_final/
 │   ├── <ref>.<query>.allfilled.chain.gz                  (final alignment chains)
+│   ├── parquet/                *.allfilled.parquet       (--parquet_convert only)
 │   └── stats/
 │       ├── *.stats.txt                                   (always generated)
 │       └── *.coverage.txt                                (when --annotation is set)

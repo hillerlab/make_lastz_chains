@@ -74,6 +74,13 @@ if [ -f assets/tests/work/e2e_results/07_final/*.chain.gz ]; then
     > "$REPORT/e2e_cleaned.diff" 2>&1 \
     && echo "   e2e  cleaned.chain          OK" \
     || { echo "!! e2e  cleaned.chain          DIFF"; FAIL=1; }
+  # --parquet_convert: the table turned back into chains is the final chain
+  docker run --rm -v "$REPO/assets/tests/work/e2e_results/07_final/parquet:/table:ro" "$NXF_CONTAINER_IMAGE" \
+    chaintools convert --to chain --chain /table/test_ref.test_query.allfilled.parquet \
+    > "$REPORT/e2e_table.chain" 2> "$REPORT/e2e_table.log"
+  diff assets/tests/golden/e2e/final.chain "$REPORT/e2e_table.chain" > "$REPORT/e2e_table.diff" 2>&1 \
+    && echo "   e2e  final.parquet          OK" \
+    || { echo "!! e2e  final.parquet          DIFF"; FAIL=1; }
 else
   echo "!! e2e outputs missing"; FAIL=1
 fi

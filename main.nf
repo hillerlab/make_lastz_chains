@@ -109,6 +109,8 @@ def showHelp() {
         --array_min_anchors   INT     Anchors in a 100 kb x 100 kb block that make it an array
                                       [default: 100000]
         --skip_clean_chain            Skip the chain-cleaning step
+        --parquet_convert             Also write the final chains as a Parquet table
+                                      (07_final/parquet) [default: off]
         --annotation          PATH    BED/GTF/GFF annotation for chain coverage QC (optional, skipped when unset)
 
     Profiles:
@@ -151,6 +153,7 @@ include { CHAINTOOLS_ANTIREPEAT } from './modules/local/chaintools/antirepeat/ma
 include { CHAINTOOLS_MERGE } from './modules/local/chaintools/merge/main'
 include { CHAINTOOLS_STATS } from './modules/local/chaintools/stats/main'
 include { CHAINTOOLS_COVERAGE } from './modules/local/chaintools/coverage/main'
+include { CHAINTOOLS_CONVERT } from './modules/local/chaintools/convert/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -511,6 +514,11 @@ workflow FULL_RUN {
     // — stats — keep in sync across all entry workflows
     CHAINTOOLS_STATS(CHAINS.out.final_chain)
 
+    // — Parquet table — the same final chain, only with --parquet_convert
+    if (params.parquet_convert.toString().toBoolean()) {
+        CHAINTOOLS_CONVERT(CHAINS.out.final_chain)
+    }
+
     // — coverage — same final chain, runs only when an annotation is provided.
     // .first(): a value channel, so it serves every query's chain, not just one.
     if (params.annotation) {
@@ -602,6 +610,11 @@ workflow FROM_CHAIN_ANTIREPEAT {
 
     // — stats — keep in sync across all entry workflows
     CHAINTOOLS_STATS(FILL_CLEAN_CHAINS.out.final_chain)
+
+    // — Parquet table — the same final chain, only with --parquet_convert
+    if (params.parquet_convert.toString().toBoolean()) {
+        CHAINTOOLS_CONVERT(FILL_CLEAN_CHAINS.out.final_chain)
+    }
 
     // — coverage — same final chain, runs only when an annotation is provided
     if (params.annotation) {
@@ -717,6 +730,11 @@ workflow FROM_SEGMENTS {
     // — stats — keep in sync across all entry workflows
     CHAINTOOLS_STATS(FILL_CLEAN_CHAINS.out.final_chain)
 
+    // — Parquet table — the same final chain, only with --parquet_convert
+    if (params.parquet_convert.toString().toBoolean()) {
+        CHAINTOOLS_CONVERT(FILL_CLEAN_CHAINS.out.final_chain)
+    }
+
     // — coverage — same final chain, runs only when an annotation is provided
     if (params.annotation) {
         CHAINTOOLS_COVERAGE(
@@ -783,6 +801,11 @@ workflow FROM_FILL_CHAINS {
 
     // — stats — keep in sync across all entry workflows
     CHAINTOOLS_STATS(FILL_CLEAN_CHAINS.out.final_chain)
+
+    // — Parquet table — the same final chain, only with --parquet_convert
+    if (params.parquet_convert.toString().toBoolean()) {
+        CHAINTOOLS_CONVERT(FILL_CLEAN_CHAINS.out.final_chain)
+    }
 
     // — coverage — same final chain, runs only when an annotation is provided
     if (params.annotation) {
@@ -856,6 +879,11 @@ workflow FROM_CLEAN_CHAINS {
 
     // — stats — keep in sync across all entry workflows
     CHAINTOOLS_STATS(CHAINTOOLS_FILTER_CLEANED_CHAINS.out.chain_gz)
+
+    // — Parquet table — the same final chain, only with --parquet_convert
+    if (params.parquet_convert.toString().toBoolean()) {
+        CHAINTOOLS_CONVERT(CHAINTOOLS_FILTER_CLEANED_CHAINS.out.chain_gz)
+    }
 
     // — coverage — same final chain, runs only when an annotation is provided
     if (params.annotation) {

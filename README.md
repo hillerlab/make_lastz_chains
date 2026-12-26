@@ -191,6 +191,7 @@ results/
 ├─── • dense_fill/       *.dense_fill.tsv, *.dense_filled.all.chain.gz  ← --force_array_masking
 ├── 06_cleaned_chains/   *.chain, *.removed.bed
 ├── 07_final/            *.allfilled.chain.gz   ← final output
+├─── • parquet/          *.allfilled.parquet    ← the same chains as a table, --parquet_convert only
 └── pipeline_info/    timeline, trace, DAG
 ```
 

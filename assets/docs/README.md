@@ -73,7 +73,8 @@ Every full run follows the same seven stages:
                         with --force_array_masking, also the masked arrays
 5. Clean chains     ──► remove false "chain-breaking" alignments with chainc (optional)
 6. Filter           ──► keep chains >= min_chain_score and write 07_final/*.allfilled.chain.gz
-7. QC               ──► compute chain stats (always) and feature coverage (with --annotation)
+7. QC               ──► compute chain stats (always) and feature coverage (with --annotation);
+                        with --parquet_convert, also write the chains as a Parquet table
 ```
 
 ## Plain-Language Glossary

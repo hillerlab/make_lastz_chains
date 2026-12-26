@@ -134,3 +134,17 @@ nextflow run main.nf -params-file params.json -profile docker \
 
 - `--annotation_side`: `reference` *(default)* or `query` (single-query runs only).
 - `--annotation_feature`: `cds` *(default)*, `exon`, `intron`, or `utr`.
+
+4. **Parquet table (`CHAINTOOLS_CONVERT`, optional):** With `--parquet_convert`, the final chains are also written as `07_final/parquet/<reference>.<query>.allfilled.parquet`, next to the statistics and at the same time. The table is sorted by reference position, so a region is found without reading the whole file:
+
+```bash
+# where is this region in the query?
+chaintools query --store results/07_final/parquet/hg38.mm39.allfilled.parquet \
+    --region chr17:7,668,421-7,687,490
+
+# the chain file again
+chaintools convert --to chain --chain results/07_final/parquet/hg38.mm39.allfilled.parquet \
+    --output hg38.mm39.chain.gz
+```
+
+DuckDB, Polars and other programs read it too; the columns are described in the [chaintools guide](https://github.com/alejandrogzi/chaintools/blob/master/assets/tools/convert.md#table). The step needs chaintools 0.0.15 or newer and holds the whole chain file in memory.
