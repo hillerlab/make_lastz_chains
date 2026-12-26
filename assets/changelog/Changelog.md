@@ -90,16 +90,18 @@ Runs with `--aligner alignz` on one NVIDIA A100 with 40 CPUs, against finished c
 ### Container image
 
 - **chaintools 0.0.15** in `assets/image/Dockerfile`, which `--parquet_convert` needs. It is installed with `--features cli,gzip,zstd,bam,table`: `--all-features` would now also build DuckDB, for several minutes.
+- **chainc 0.0.4,** which `CHAINC` needs to clean assemblies whose sequences are all named `*_hap*`, and `dense_fill.py`. The recipe matches the 4.1.0 image of hillerlab/containers but for its source paths.
 - With it, two published files change, whatever the options are:
   - `07_final/*.allfilled.chain.gz` keeps the comment lines of the cleaned chain (`##matrix=...`, `##gapPenalties=...`), as the chain files of UCSC have them. The chains are the same.
   - `07_final/stats/*.stats.txt` says `reference` instead of `target` in the names of its rows, columns and sections. The values are the same.
-- **Order of release.** Publish chaintools 0.0.15, then the pipeline image, before this version reaches users or CI. With chaintools 0.0.14, `CHAINTOOLS_CONVERT` stops with `invalid value 'table'`, and the e2e golden differs by the two comment lines.
+- **Order of release.** Publish chaintools 0.0.15 and chainc 0.0.4, then the pipeline image, before this version reaches users or CI. With chaintools 0.0.14, `CHAINTOOLS_CONVERT` stops with `invalid value 'table'`, and the e2e golden differs by the two comment lines.
 
 ### Tests
 
 - `assets/tests/ci/compare_alignz.sh`: the bundled genomes with `hspz` and with `alignz`, plain, with a known array and with found ones, must give the same final chains, regions and array gaps.
 - `assets/tests/ci/compare.sh` checks that `ALIGNZ` passes the four thresholds and the options of the chaining.
 - `assets/tests/ci/compare.sh` also writes the Parquet table, turns it back into chains and compares them with the golden final chain. That golden has the two comment lines now.
+- `assets/tests/ci/compare_dense_fill.sh` skips comment lines in chain files.
 - Profile `test_alignz`.
 
 ---
