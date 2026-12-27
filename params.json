@@ -5,9 +5,12 @@
     "query_name": null,
     "reference_genome": null,
     "query_genome": null,
-    "//0a": "array: file with one query genome path per line (aligner hspz or alignz); replaces query_name/query_genome, one output dir per query",
-    "array": "",
     "outdir": "./results",
+    "use_container": true,
+
+    "// 0": "── Optional features ──────────────────────────────────────────────────────",
+    "//0a [optional]": "array: file with one query genome path per line (aligner hspz or alignz); replaces query_name/query_genome, one output dir per query",
+    "array": "",
     "//0b": "save_psl: also publish the alignment PSL (02_*_psl, 02_hspz/psl, 02_alignz/psl, 03_psl) as symlinks into work/; nothing reads them back",
     "save_psl": false,
     "//0b2": "save_segments (--aligner hspz): also publish hspZ's segments (02_hspz/segments, symlinks into work/), the checkpoint --from segments reads",
@@ -30,7 +33,6 @@
     "dust_min_tract": 100,
     "//0g": "reference_cache_dir: keeps what is built from the reference alone (FASTA, DUST and BED-masked copies) across runs; empty: no cache",
     "reference_cache_dir": "",
-    "use_container": true,
 
     "//1": "── Checkpoint entry point inputs ───────────────────────────────────────",
     "//1a": "Used with --from chain_antirepeat (STEP 04_axtchain), --from fill_chains (STEP 04_axtchain_merged_chains) or --from clean_chains (STEP 05_filled_chains)",
