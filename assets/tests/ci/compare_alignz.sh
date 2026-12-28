@@ -8,10 +8,16 @@
 #   found   --force_array_masking with a threshold so low that both find an
 #           "array" in the anchors, drop these, and mask and fill the region
 #
-# alignZ computes what hspZ and lastz compute. So the final chains must be the
-# same: scores, coordinates and every block; only ids and the order of equal
-# scores are left out. The found regions must be the same, and the array fill
-# must report the same gaps with the same scores.
+# alignZ computes what hspZ and lastz compute, and with --alignz_chain_rule
+# axtchain it chains as axtChain does. So the final chains must be the same:
+# scores, coordinates and every block; only ids and the order of equal scores
+# are left out. The found regions must be the same, and the array fill must
+# report the same gaps with the same scores.
+#
+# The default rule, chainz, is alignZ's own chainer and has nothing to be equal
+# to. One more run, without --alignz_chain_rule, checks that the default reaches
+# alignz as --chain-rule chainz and that its final chains hold about the aligned
+# bases of the axtchain run (within 10%).
 #
 # Needs a GPU, like compare_aligners.sh:
 #   PROFILE=docker,gpu  (default, NVIDIA)   or   PROFILE=docker,zluda  (AMD)
@@ -60,7 +66,7 @@ for mode in plain arrays found; do
   [ "$mode" = arrays ] && extra=(--force_array_masking --mask_reference_regions_bed "$W/region.bed")
   [ "$mode" = found ] && extra=(--force_array_masking --array_min_anchors 30)
   run "$mode.hspz" hspz --repeat_filler_engine hspz "${extra[@]}"
-  run "$mode.alignz" alignz "${extra[@]}"
+  run "$mode.alignz" alignz --alignz_chain_rule axtchain "${extra[@]}"
   for a in hspz alignz; do
     chains "$mode.$a" > "$W/$mode.$a.chains"
     [ "$mode" = plain ] || gaps "$mode.$a" > "$W/$mode.$a.gaps"
@@ -70,6 +76,23 @@ for mode in plain arrays found; do
   [ "$mode" = plain ] || same "$mode, gaps of the array fill" "$W/$mode.hspz.gaps" "$W/$mode.alignz.gaps"
   [ "$mode" = found ] && same "$mode, regions" "$W/$mode.hspz.regions" "$W/$mode.alignz.regions"
 done
+
+# The default chain rule
+aligned() { gzip -dc "$W/$1"/07_final/*.allfilled.chain.gz | awk '!/^#/ && $1 != "chain" && NF { s += $1 }  END { print s + 0 }'; }
+run plain.default alignz
+if grep -lqs -- '--chain-rule chainz' "$W"/nf_work/*/*/.command.sh; then
+  echo "   default chain rule: alignz ran with --chain-rule chainz"
+else
+  echo "!! default chain rule: no alignz task ran with --chain-rule chainz"
+  fail=1
+fi
+a=$(aligned plain.alignz); d=$(aligned plain.default)
+if [ "$d" -gt 0 ] && [ $((d * 10)) -ge $((a * 9)) ] && [ $((d * 10)) -le $((a * 11)) ]; then
+  echo "   default chain rule: $d aligned bases in the final chains (axtchain: $a)"
+else
+  echo "!! default chain rule: $d aligned bases in the final chains, axtchain has $a"
+  fail=1
+fi
 
 [ "$fail" -eq 0 ] && echo ">> ALIGNZ ORACLE OK" || echo "!! ALIGNZ ORACLE FAILED"
 exit "$fail"

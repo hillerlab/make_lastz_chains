@@ -52,9 +52,10 @@ Added `--aligner alignz`: [alignZ](https://github.com/hillerlab/alignZ) does the
 
 ### alignZ backend
 
-- `--aligner alignz` runs `ALIGNZ` (`subworkflows/local/alignz_alignment/`), one GPU task per query. It finds anchors as hspZ does, extends them as `lastz` does, and chains them as `axtChain` does. `HSPZ`, `DENSE_WINDOWS`, `EXTRACT_CHROMS`, and the `LASTZ_SEGMENTED` and `AXT_CHAIN` jobs are not needed, and no PSL is written: `CHAIN_BUILD` starts at the anti-repeat filter.
-- The chains leave out four faults of `axtChain` 482, so about 2% of them differ from a run with another aligner ([why, and by how much](../docs/aligners.md#chains)).
-- `--alignz_chain_rule trim` changes one more thing, to compare: a chain that lost its start to a better one starts where it scores most. The default, `axtchain`, keeps it as `axtChain` does.
+- `--aligner alignz` runs `ALIGNZ` (`subworkflows/local/alignz_alignment/`), one GPU task per query. It finds anchors as hspZ does, extends them as `lastz` does, and chains them itself. `HSPZ`, `DENSE_WINDOWS`, `EXTRACT_CHROMS`, and the `LASTZ_SEGMENTED` and `AXT_CHAIN` jobs are not needed, and no PSL is written: `CHAIN_BUILD` starts at the anti-repeat filter.
+- `--alignz_chain_rule` says how it chains. The default, `chainz`, is alignZ's own chainer (its default from alignZ `b579751` on, so the `alignz` image must be of that commit or later): the bases of every block are scored and displaced blocks are chained again. The chains are not those of `axtChain` ([what differs](../docs/aligners.md#chains)).
+- `--alignz_chain_rule axtchain` chains as `axtChain` 482 does, without four of its faults, so about 2% of the chains differ from a run with another aligner ([why, and by how much](../docs/aligners.md#chains)).
+- `--alignz_chain_rule trim` changes one more thing than `axtchain`, to compare: a chain that lost its start to a better one starts where it scores most.
 - `--lastz_q` (scores for `axtChain`) stops the run with `--aligner alignz`.
 - `--from chain_antirepeat` stops when `--axtchain_path` holds the chains of alignZ beside `bundle.*.chain` of another aligner. Before, both were merged, and every chain was there twice.
 - K, L, H and Y (`--lastz_k`, `--lastz_l`, `--lastz_h`, `--lastz_y`) mean what they mean for the other aligners.

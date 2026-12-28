@@ -48,8 +48,8 @@ for flag in '--hspthresh ${lastz_k}' '--gappedthresh ${lastz_l}' '--chain-rule $
     FAIL=1
   fi
 done
-if ! grep -Eq "^ *alignz_chain_rule *= *'axtchain'$" nextflow.config; then
-  echo "!! the default of alignz_chain_rule must be axtchain"
+if ! grep -Eq "^ *alignz_chain_rule *= *'chainz'$" nextflow.config; then
+  echo "!! the default of alignz_chain_rule must be chainz"
   FAIL=1
 fi
 if [ "$FAIL" -eq 0 ]; then

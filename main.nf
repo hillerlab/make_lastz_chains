@@ -98,7 +98,7 @@ def showHelp() {
         --lastz_l             INT     LASTZ L = --gappedthresh, gapped alignment threshold [default: 3000]
         --min_chain_score     INT     Minimum chain score [default: 1000]
         --chain_linear_gap    STR     linearGap model: loose|medium [default: loose]
-        --alignz_chain_rule   STR     How alignZ chains: axtchain|trim [default: axtchain]
+        --alignz_chain_rule   STR     How alignZ chains: chainz|axtchain|trim [default: chainz]
         --repeat_filler_engine STR    Gap filling: lastz|hspz|alignz [default: alignz with
                                       --aligner alignz, else lastz]
         --skip_fill_chains            Skip the fill-chains step
@@ -339,8 +339,8 @@ def validateFullRun() {
     }
     if (!(['loose', 'medium'].contains(params.chain_linear_gap)))
         errors << "  --chain_linear_gap must be 'loose' or 'medium'"
-    if (!(['axtchain', 'trim'].contains(params.alignz_chain_rule)))
-        errors << "  --alignz_chain_rule must be 'axtchain' or 'trim' (got '${params.alignz_chain_rule}')"
+    if (!(['chainz', 'axtchain', 'trim'].contains(params.alignz_chain_rule)))
+        errors << "  --alignz_chain_rule must be 'chainz', 'axtchain' or 'trim' (got '${params.alignz_chain_rule}')"
     if (!(['ccr', 'standard'].contains(params.netting)))
         errors << "  --netting must be 'ccr' or 'standard' (got '${params.netting}')"
     if (params.annotation && !(['reference', 'query'].contains(params.annotation_side)))
@@ -366,8 +366,8 @@ def validateAliasBase(boolean requireFill = true) {
     if (!params.query_genome)          errors << "  --query_genome is required (path to query FASTA or .2bit)"
     if (!(['loose', 'medium'].contains(params.chain_linear_gap)))
         errors << "  --chain_linear_gap must be 'loose' or 'medium'"
-    if (!(['axtchain', 'trim'].contains(params.alignz_chain_rule)))
-        errors << "  --alignz_chain_rule must be 'axtchain' or 'trim' (got '${params.alignz_chain_rule}')"
+    if (!(['chainz', 'axtchain', 'trim'].contains(params.alignz_chain_rule)))
+        errors << "  --alignz_chain_rule must be 'chainz', 'axtchain' or 'trim' (got '${params.alignz_chain_rule}')"
     if (!(['ccr', 'standard'].contains(params.netting)))
         errors << "  --netting must be 'ccr' or 'standard' (got '${params.netting}')"
     if (params.annotation && !(['reference', 'query'].contains(params.annotation_side)))
@@ -510,7 +510,7 @@ workflow FULL_RUN {
         log.warn "--mask_reference_regions_bed applies to --aligner hspz and alignz (and --from segments) only; it is ignored with --aligner ${params.aligner}"
     }
 
-    if (params.alignz_chain_rule != 'axtchain' && params.aligner != 'alignz' && fillEngine() != 'alignz') {
+    if (params.alignz_chain_rule != 'chainz' && params.aligner != 'alignz' && fillEngine() != 'alignz') {
         log.warn "--alignz_chain_rule applies to --aligner alignz and --repeat_filler_engine alignz only; it is ignored here"
     }
 

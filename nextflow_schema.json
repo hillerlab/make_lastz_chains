@@ -354,9 +354,9 @@
                 },
                 "alignz_chain_rule": {
                     "type": "string",
-                    "default": "axtchain",
-                    "enum": ["axtchain", "trim"],
-                    "description": "How alignZ chains: 'axtchain' (default) as axtChain without its faults, or 'trim': a chain that lost its start to a better one then also starts where it scores most."
+                    "default": "chainz",
+                    "enum": ["chainz", "axtchain", "trim"],
+                    "description": "How alignZ chains: 'chainz' (default), alignZ's own chainer, which scores the bases of every block and chains in two rounds; 'axtchain': as axtChain without its faults; or 'trim': as 'axtchain', and a chain that lost its start to a better one then also starts where it scores most."
                 },
                 "chaining_memory": {
                     "type": "integer",

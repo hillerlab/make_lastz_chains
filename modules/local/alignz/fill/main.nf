@@ -29,7 +29,7 @@ process ALIGNZ_FILL {
     tuple val(meta), path(targets, stageAs: 'shards/*'), path(queries, stageAs: 'shards/*')
     val   lastz_k                        // fill_lastz_k = --hspthresh
     val   lastz_l                        // fill_lastz_l = --gappedthresh
-    val   chain_rule                     // axtchain | trim
+    val   chain_rule                     // chainz | axtchain | trim
 
     output:
     tuple val(meta), path("${meta.id}.mini.chain"), emit: chain

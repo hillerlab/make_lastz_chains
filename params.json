@@ -71,7 +71,8 @@
     "//4": "── Chain building ──────────────────────────────────────────────────────",
     "min_chain_score": 1000,
     "chain_linear_gap": "loose",
-    "alignz_chain_rule": "axtchain",
+    "//4a": "alignz_chain_rule (--aligner alignz, and the alignz gap fill): chainz (default), alignZ's own chainer; axtchain: chains as axtChain does; trim: axtchain, and a chain that lost its start starts where it scores most",
+    "alignz_chain_rule": "chainz",
     "bundle_psl_max_bases": 1000000,
 
     "//5": "── Fill chains (set skip_fill_chains to true to disable this step) ─────",

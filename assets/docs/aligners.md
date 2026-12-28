@@ -82,17 +82,19 @@ nextflow run main.nf -params-file params.json -profile docker,gpu --aligner alig
 
 #### Chains
 
-`alignZ` chains by the method of `axtChain` 482: the same blocks, scores, gap costs and order. It leaves out four faults of `axtChain`, so some chains differ. In human × mouse (hg38 chr1, chr6 and chr19), about 98% of the chains are identical and 99.5% to 99.7% of the aligned bases are the same. After the anti-repeat filter, the best chain at a reference base gives the same mouse base for 99.83% to 99.98% of them. All differences come from these faults:
+By default `alignZ` chains with its own chainer, `chainz`, the default of `alignz` itself from commit `b579751` on (the `alignz` image must be built from that commit or later). It scores the bases of every block, cuts overlapping blocks where the two score most, and chains in two rounds: blocks a better chain displaced are chained again over short gaps. Its chains are not those of `axtChain`, so the final chains of a default `alignz` run are not those of a run with `hspz`: in human chr1 × mouse it gives about 11% fewer chains, and its nets cover slightly more exon and coding bases (alignZ pull request 4). In two whole-genome runs (a bat × mouse, sheep × human) it gave 3% to 5% fewer final chains than `axtchain` with 1.4% to 2.2% more aligned bases, an N50 of the aligned bases per chain 41% to 48% lower, and nets with 0.07% to 0.08% more aligned bases.
+
+`--alignz_chain_rule axtchain` chains by the method of `axtChain` 482 instead: the same blocks, scores, gap costs and order. It leaves out four faults of `axtChain`, so some chains differ from a run with `hspz`. In human × mouse (hg38 chr1, chr6 and chr19), about 98% of the chains are identical and 99.5% to 99.7% of the aligned bases are the same. After the anti-repeat filter, the best chain at a reference base gives the same mouse base for 99.83% to 99.98% of them. All differences come from these faults:
 
 - **A long block is thrown away.** Where a block was already cut at its start and the next one overlaps all that is left, `axtChain` drops the next block, however long. Its bases are in no chain. `alignZ` drops the rest of the first block.
 - **A better chain is missed.** `axtChain` stops looking for the best predecessor of a block too early when overlapping blocks can lose bad ends to each other.
 - **Two rare ones.** A block with a negative score can start a chain for free, and a block inside another one can be joined to it when the chain scores more than 100,000,000. The first changed one chain in 3.7 million, the second none.
 
-One weakness of the method stays by default, because `axtChain` has it too: when a better chain takes the start of a chain, the rest is kept as it is, also when its first blocks now cost more than they bring. `--alignz_chain_rule trim` lets such a chain start where it scores most, and leaves the blocks before that for other chains. In human × mouse this changes 2% to 5% of the chains. Every chain keeps its end and scores as much as before or more. It is there to compare: a higher score is not proof of a better chain.
+One weakness of the method stays with `axtchain`, because `axtChain` has it too: when a better chain takes the start of a chain, the rest is kept as it is, also when its first blocks now cost more than they bring. `--alignz_chain_rule trim` lets such a chain start where it scores most, and leaves the blocks before that for other chains. In human × mouse this changes 2% to 5% of the chains. Every chain keeps its end and scores as much as before or more. It is there to compare: a higher score is not proof of a better chain.
 
 #### Filled gaps
 
-A few chains also differ inside a filled gap, for one of three reasons:
+With `axtchain`, a few chains also differ inside a filled gap, for one of three reasons:
 
 - **The same faults of `axtChain`.** `alignz` chains the gaps itself as well. In 1,764 filled gaps of human chr19 × mouse chr7, 8 chains differed, and all 8 scored more than those of `axtChain`.
 - **Ties in the gap filling.** Several mini chains of a gap can have the same best score. One of them is inserted, and which one depends on the order they come in. Of the 1,621,195 final chains of medaka × zebrafish, 23 differ, each inside one filled gap.

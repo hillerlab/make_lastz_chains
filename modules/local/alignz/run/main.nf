@@ -11,8 +11,9 @@ Distributed under the terms of the Apache License, Version 2.0.
     there are no .segments files and no LASTZ_SEGMENTED tasks. K, L, H and Y mean
     what they mean for the other aligners. It reads .2bit of both versions itself.
 
-    It chains the alignments too, as axtChain does (--chain-rule axtchain), from
-    memory: no PSL files, no bundles and no AXT_CHAIN tasks.
+    It chains the alignments too, from memory: no PSL files, no bundles and no
+    AXT_CHAIN tasks. --alignz_chain_rule says how: chainz (default), its own
+    chainer, or axtchain, as axtChain does.
 
     --dense_windows runs inside alignZ, between the two stages, with the rule, the
     thresholds and the file names of bin/dense_windows.py: 'filter' drops the
@@ -45,7 +46,7 @@ process ALIGNZ {
     val   array_min_anchors              // the threshold of the array check
     val   min_chain_score
     val   chain_linear_gap               // loose | medium
-    val   chain_rule                     // axtchain | trim
+    val   chain_rule                     // chainz | axtchain | trim
     val   save_psl
 
     output:
