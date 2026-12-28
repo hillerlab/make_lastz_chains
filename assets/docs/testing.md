@@ -21,6 +21,8 @@ Replace `docker` with `apptainer` or `singularity` as needed.
 
 Runs the full `e2e` pipeline and the `cba` chain-cleaning checkpoint (`--from clean_chains`) and diffs the decompressed final chain, cleaned intermediate chain, and removed-suspect BED byte-for-byte against committed baselines in `assets/tests/golden/`. Also verifies `hspZ` / `LASTZ_SEGMENTED` scoring flag wiring.
 
+The `e2e` run has `--parquet_convert` and `--output_net` on. Its NET (`--netting ccr`), the chains cut to it and the net layer of the table are compared with goldens as well; then the run is resumed with `--netting standard`, where only the netting tasks are new, for the syntenic NET. These goldens are what kent 482 (`chainAntiRepeat`, `chainNet`, `netSyntenic`, `netChainSubset`) and `NetFilterNonNested.perl` write for the golden final chain.
+
 ```bash
 bash assets/tests/ci/compare.sh
 ```

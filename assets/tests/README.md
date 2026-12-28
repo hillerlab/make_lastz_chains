@@ -5,6 +5,10 @@ diffs the published outputs against committed "golden" files:
 
 1. **e2e** (`assets/tests/ci/e2e_*`): full pipeline (LASTZ → axtChain → fill → clean
    → filter) on the bundled synthetic genomes (`assets/tests/test_data/`).
+   With `--output_net` on, it also nets the final chains: `--netting ccr` in the
+   run itself, `--netting standard` in a resumed run. The NET, the chains cut to
+   it and their Parquet table are diffed against `assets/tests/golden/e2e/{ccr,standard}.net{,.chain}`,
+   which are what kent 482 and `NetFilterNonNested.perl` write for the golden final chain.
 2. **cba** (`assets/tests/ci/cba_*`): the clean step only (`--from clean_chains`) on a
    hand-crafted chain with one chain-breaking alignment — guarantees the clean
    step actually **removes** a suspect. The tiny synthetic genomes produce no

@@ -35,6 +35,8 @@ process CHAINTOOLS_ANTIREPEAT {
     script:
     def args      = task.ext.args ?: ''
     def prefix    = task.ext.prefix ?: "${chain.baseName}"
+    // *.clean.chain, or *.clean.chain.gz: chaintools >= 0.0.15 compresses by the name
+    def suffix    = task.ext.suffix ?: 'clean.chain'
     """
     chaintools antirepeat \\
         $args \\
@@ -42,7 +44,7 @@ process CHAINTOOLS_ANTIREPEAT {
         --reference $reference \\
         --query $query \\
         --threads ${task.cpus} \\
-        --out-chain ${prefix}.clean.chain
+        --out-chain ${prefix}.${suffix}
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
@@ -52,9 +54,9 @@ process CHAINTOOLS_ANTIREPEAT {
 
     stub:
     def prefix = task.ext.prefix ?: "${chain.baseName}"
+    def touched = task.ext.suffix ? "touch ${prefix}.${task.ext.suffix}" : "touch ${prefix}.clean.chain\n    touch ${prefix}.clean.chain.gz"
     """
-    touch ${prefix}.clean.chain
-    touch ${prefix}.clean.chain.gz
+    $touched
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

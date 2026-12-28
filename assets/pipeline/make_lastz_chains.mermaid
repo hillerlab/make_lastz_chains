@@ -154,6 +154,11 @@ flowchart TD
   SKIP_CLEAN -- "true" --> FILTER
   FILTER --> FINAL["Emit final_chain: 07_final/*.allfilled.chain.gz"]
   FINAL --> STATS["CHAINTOOLS_STATS; CHAINTOOLS_COVERAGE with --annotation; CHAINTOOLS_CONVERT with --parquet_convert"]
+  FINAL --> NET_ON{"params.output_net?"}
+  NET_ON -- "true, netting ccr / default" --> NET_CCR["NETOOLS_NET: netools net --preset ccr"]
+  NET_ON -- "true, netting standard" --> NET_STD["CHAINTOOLS_ANTIREPEAT_NET; NETOOLS_NET: netools net --min-space 1; NETOOLS_SYNTENIC"]
+  NET_CCR --> NET_SUBSET["NETOOLS_SUBSET: netools subset --split-on-insert; 07_final/net/*.net.gz, *.net.chain.gz; *.net.parquet with --parquet_convert"]
+  NET_STD --> NET_SUBSET
 
   %% -------------------------
   %% Checkpoints from hspZ segments and from axtChain bundles

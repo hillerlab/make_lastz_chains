@@ -19,6 +19,8 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 | `save_psl` | `false` | Publish alignment PSL symlinks (`02_*_psl/`, `02_hspz/psl/`, `02_alignz/psl/`, `03_psl/`) |
 | `save_segments` | `false` | Publish `02_hspz/segments/` symlinks (needed to resume with `--from segments`) |
 | `parquet_convert` | `false` | Also write the final chains as a [Parquet table](fill-and-clean.md#4-final-filtering--qc) (`07_final/parquet/`) |
+| `output_net` | `false` | Also write the [NET](fill-and-clean.md#4-final-filtering--qc) of the final chains and the chains cut to it (`07_final/net/`) |
+| `netting` | `ccr` | The NET of `output_net`: `ccr` (`chainNet` and `NetFilterNonNested`, as `chainc` cleans with) or `standard` (UCSC's syntenic NET) |
 | `reference_cache_dir` | `""` | Shared `storeDir` directory caching reference-only outputs across runs |
 | `from` | `null` | Checkpoint entry: `segments`, `chain_antirepeat`, `fill_chains`, or `clean_chains` |
 | `segments_path` | `null` | Directory of `*.segments` files (required for `--from segments`) |
@@ -114,7 +116,9 @@ results/
 ├── 06_cleaned_chains/          *.chain, *.removed.bed, *.new_chain_ids.txt
 ├── 07_final/
 │   ├── <ref>.<query>.allfilled.chain.gz                  (final alignment chains)
+│   ├── net/                    *.<netting>.net.gz, *.<netting>.net.chain.gz (--output_net only)
 │   ├── parquet/                *.allfilled.parquet       (--parquet_convert only)
+│   │                           *.<netting>.net.parquet   (with --output_net too)
 │   └── stats/
 │       ├── *.stats.txt                                   (always generated)
 │       └── *.coverage.txt                                (when --annotation is set)

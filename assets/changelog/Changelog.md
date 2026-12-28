@@ -87,14 +87,26 @@ Runs with `--aligner alignz` on one NVIDIA A100 with 40 CPUs, against finished c
 - `--parquet_convert` (default `false`): `CHAINTOOLS_CONVERT` (`modules/local/chaintools/convert/`) also writes the final chains as a Parquet table sorted by reference position, `07_final/parquet/<reference>.<query>.allfilled.parquet`. It takes the same final chain as `CHAINTOOLS_STATS` and runs beside it: in full runs, with `--array` and from every `--from` checkpoint.
 - `chaintools query`, `depth` and `sql`, DuckDB and Polars find a region in the table without reading the rest ([examples](../docs/fill-and-clean.md#4-final-filtering--qc)). `chaintools convert --to chain` gives the chain file back.
 
+### NET of the final chains
+
+- `--output_net` (default `false`): `NET_CHAINS` (`subworkflows/local/net_chains/`) nets the final chains with [netools](https://github.com/alejandrogzi/netools) and cuts them to the NET. It takes the same final chain as `CHAINTOOLS_STATS`: in full runs, with `--array` and from every `--from` checkpoint. Without the option no task of it runs.
+- `--netting` (default `ccr`) chooses the NET:
+  - `ccr`: the NET of the Hiller Lab, the one `chainc` cleans with (`chainNet -minScore=0`, then `NetFilterNonNested.perl -minScore1 3000`): `netools net --preset ccr`, then `netools subset --split-on-insert`.
+  - `standard`: the syntenic NET of UCSC (`chainAntiRepeat`, `chainNet -minSpace=1`, `netSyntenic`): `chaintools antirepeat`, `netools net --min-space 1`, `netools syntenic`, then `netools subset --split-on-insert`. Unlike `doBlastzChainNet.pl` it has no `chainPreNet` and cuts the chains with `-splitOnInsert`.
+- Published in `07_final/net/`: `<reference>.<query>.<netting>.net.gz` and the cut chains `<reference>.<query>.<netting>.net.chain.gz` (`netChainSubset -splitOnInsert`). With `--parquet_convert` the cut chains are also the net layer of the table, `07_final/parquet/<reference>.<query>.<netting>.net.parquet`, with the level, type and score of the fill of each chain ([examples](../docs/fill-and-clean.md#4-final-filtering--qc)).
+- For the final chains of the bundled genomes both NETs and their cut chains are, byte for byte, what kent 482 (`chainAntiRepeat`, `chainNet`, `netSyntenic`, `netChainSubset`) and `NetFilterNonNested.perl` write. These files are the new goldens of `compare.sh`.
+- As in `CHAINC`, query sequences named `*_hap*` or `*_alt*` are netted when they hold most of the query's bases; `chainNet` alone would leave an assembly named like `chr1_hap1` throughout without a NET.
+- `CHAINTOOLS_ANTIREPEAT` takes the suffix of its output from `ext.suffix` (default `clean.chain`, as before), so the filtered chains of `standard` are written compressed.
+
 ### Container image
 
+- **netools 0.0.6** in `assets/image/Dockerfile`, which `--output_net` needs (`--preset ccr`, and `subset --table` for the net layer).
 - **chaintools 0.0.15** in `assets/image/Dockerfile`, which `--parquet_convert` needs. It is installed with `--features cli,gzip,zstd,bam,table`: `--all-features` would now also build DuckDB, for several minutes.
 - **chainc 0.0.4,** which `CHAINC` needs to clean assemblies whose sequences are all named `*_hap*`, and `dense_fill.py`. The recipe matches the 4.1.0 image of hillerlab/containers but for its source paths.
 - With it, two published files change, whatever the options are:
   - `07_final/*.allfilled.chain.gz` keeps the comment lines of the cleaned chain (`##matrix=...`, `##gapPenalties=...`), as the chain files of UCSC have them. The chains are the same.
   - `07_final/stats/*.stats.txt` says `reference` instead of `target` in the names of its rows, columns and sections. The values are the same.
-- **Order of release.** Publish chaintools 0.0.15 and chainc 0.0.4, then the pipeline image, before this version reaches users or CI. With chaintools 0.0.14, `CHAINTOOLS_CONVERT` stops with `invalid value 'table'`, and the e2e golden differs by the two comment lines.
+- **Order of release.** Publish chaintools 0.0.15, chainc 0.0.4 and netools 0.0.6, then the pipeline image, before this version reaches users or CI. Without netools in the image `--output_net` stops at `NETOOLS_NET`. With chaintools 0.0.14, `CHAINTOOLS_CONVERT` stops with `invalid value 'table'`, and the e2e golden differs by the two comment lines.
 
 ### Tests
 
@@ -102,6 +114,7 @@ Runs with `--aligner alignz` on one NVIDIA A100 with 40 CPUs, against finished c
 - `assets/tests/ci/compare.sh` checks that `ALIGNZ` passes the four thresholds and the options of the chaining.
 - `assets/tests/ci/compare.sh` also writes the Parquet table, turns it back into chains and compares them with the golden final chain. That golden has the two comment lines now.
 - `assets/tests/ci/compare_dense_fill.sh` skips comment lines in chain files.
+- `assets/tests/ci/compare.sh` nets the e2e final chains with `--output_net`: `ccr` in the run itself, `standard` in a resumed one, where only the netting tasks are new. The NET, the cut chains and the net layer of the table (turned back into chains) are compared with goldens made with kent 482 (`assets/tests/golden/e2e/{ccr,standard}.net{,.chain}`). It also checks that both recipes are wired, that all five entry workflows call `NET_CHAINS`, and that it is off by default.
 - Profile `test_alignz`.
 
 ---

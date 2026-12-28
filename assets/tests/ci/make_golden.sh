@@ -14,6 +14,9 @@ echo ">> make_golden: e2e full pipeline"
 rm -rf assets/tests/work/e2e_results
 "$NF" run main.nf -params-file assets/tests/ci/e2e_params.json -c assets/tests/ci/e2e.config -profile docker -w assets/tests/work/nf_work
 
+echo ">> make_golden: e2e again for the standard NET (only the netting tasks run)"
+"$NF" run main.nf -params-file assets/tests/ci/e2e_params.json -c assets/tests/ci/e2e.config -profile docker -w assets/tests/work/nf_work -resume --netting standard
+
 echo ">> make_golden: clean-step (CBA) pipeline"
 rm -rf assets/tests/work/cba_results
 "$NF" run main.nf -params-file assets/tests/ci/cba_params.json -c assets/tests/ci/cba.config -profile docker -w assets/tests/work/nf_work
@@ -27,6 +30,11 @@ mkdir -p "$GOLD_E2E" "$GOLD_CBA"
 cp -L assets/tests/work/e2e_results/06_cleaned_chains/*.chain "$GOLD_E2E/cleaned_intermediate.chain"
 cp -L assets/tests/work/e2e_results/06_cleaned_chains/*.removed.bed   "$GOLD_E2E/removed_suspects.bed"
 zcat assets/tests/work/e2e_results/07_final/*.chain.gz > "$GOLD_E2E/final.chain"
+# The NETs must stay what kent 482 writes for final.chain (see compare.sh): check that before committing them.
+for n in ccr standard; do
+  zcat assets/tests/work/e2e_results/07_final/net/*."$n".net.gz > "$GOLD_E2E/$n.net"
+  zcat assets/tests/work/e2e_results/07_final/net/*."$n".net.chain.gz > "$GOLD_E2E/$n.net.chain"
+done
 
 cp -L assets/tests/work/cba_results/06_cleaned_chains/*.chain "$GOLD_CBA/cleaned_intermediate.chain"
 cp -L assets/tests/work/cba_results/06_cleaned_chains/*.removed.bed   "$GOLD_CBA/removed_suspects.bed"

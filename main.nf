@@ -111,6 +111,11 @@ def showHelp() {
         --skip_clean_chain            Skip the chain-cleaning step
         --parquet_convert             Also write the final chains as a Parquet table
                                       (07_final/parquet) [default: off]
+        --output_net                  Also net the final chains: the NET and the chains cut to
+                                      it (07_final/net) [default: off]
+        --netting             STR     The NET of --output_net: ccr (chainNet and
+                                      NetFilterNonNested, as chainc cleans with) or standard
+                                      (UCSC's syntenic NET) [default: ccr]
         --annotation          PATH    BED/GTF/GFF annotation for chain coverage QC (optional, skipped when unset)
 
     Profiles:
@@ -154,6 +159,7 @@ include { CHAINTOOLS_MERGE } from './modules/local/chaintools/merge/main'
 include { CHAINTOOLS_STATS } from './modules/local/chaintools/stats/main'
 include { CHAINTOOLS_COVERAGE } from './modules/local/chaintools/coverage/main'
 include { CHAINTOOLS_CONVERT } from './modules/local/chaintools/convert/main'
+include { NET_CHAINS } from './subworkflows/local/net_chains/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -335,6 +341,8 @@ def validateFullRun() {
         errors << "  --chain_linear_gap must be 'loose' or 'medium'"
     if (!(['axtchain', 'trim'].contains(params.alignz_chain_rule)))
         errors << "  --alignz_chain_rule must be 'axtchain' or 'trim' (got '${params.alignz_chain_rule}')"
+    if (!(['ccr', 'standard'].contains(params.netting)))
+        errors << "  --netting must be 'ccr' or 'standard' (got '${params.netting}')"
     if (params.annotation && !(['reference', 'query'].contains(params.annotation_side)))
         errors << "  --annotation_side must be 'reference' or 'query' (got '${params.annotation_side}')"
     if (params.annotation && !(['cds', 'exon', 'intron', 'utr'].contains(params.annotation_feature)))
@@ -360,6 +368,8 @@ def validateAliasBase(boolean requireFill = true) {
         errors << "  --chain_linear_gap must be 'loose' or 'medium'"
     if (!(['axtchain', 'trim'].contains(params.alignz_chain_rule)))
         errors << "  --alignz_chain_rule must be 'axtchain' or 'trim' (got '${params.alignz_chain_rule}')"
+    if (!(['ccr', 'standard'].contains(params.netting)))
+        errors << "  --netting must be 'ccr' or 'standard' (got '${params.netting}')"
     if (params.annotation && !(['reference', 'query'].contains(params.annotation_side)))
         errors << "  --annotation_side must be 'reference' or 'query' (got '${params.annotation_side}')"
     if (params.annotation && !(['cds', 'exon', 'intron', 'utr'].contains(params.annotation_feature)))
@@ -486,7 +496,7 @@ workflow FULL_RUN {
       Aligner: ${params.aligner}${params.aligner == 'kegalign' ? " (${params.kegalign_executor}${(params.kegalign_mps_workers as int) > 1 ? ", MPS x${params.kegalign_mps_workers}" : ''})" : ''}${params.aligner == 'hspz' ? " (${params.hspz_gpus} GPU${params.hspz_gpus.toString() == '1' ? '' : 's'}${arrays}${(params.lastz_segments_per_job as int) > 1 ? ", ${params.lastz_segments_per_job} segments files per lastz job" : ''})" : ''}${params.aligner == 'alignz' ? " (1 GPU${arrays})" : ''}${params.aligner == 'lastz' && params.window_masking_recovery.toString().toBoolean() ? ' (window-masking recovery)' : ''}
       Outdir : ${params.outdir}${params.dust_masking.toString().toBoolean() ? "\n      DUST   : low-complexity tracts >= ${params.dust_min_tract} bp soft-masked into both genomes (--dust_masking)" : ''}${params.reference_cache_dir ? "\n      Cache  : ${params.reference_cache_dir} (--reference_cache_dir)" : ''}
       Fill   : ${params.skip_fill_chains.toString().toBoolean() ? 'SKIPPED' : "enabled (${fillEngine()})"}
-      Clean  : ${params.skip_clean_chain.toString().toBoolean() ? 'SKIPPED' : 'enabled'}
+      Clean  : ${params.skip_clean_chain.toString().toBoolean() ? 'SKIPPED' : 'enabled'}${params.output_net.toString().toBoolean() ? "\n      Net    : ${params.netting} (--output_net)" : ''}
       Profile: ${workflow.profile}
     """.stripIndent()
 
@@ -517,6 +527,16 @@ workflow FULL_RUN {
     // — Parquet table — the same final chain, only with --parquet_convert
     if (params.parquet_convert.toString().toBoolean()) {
         CHAINTOOLS_CONVERT(CHAINS.out.final_chain)
+    }
+
+    // — NET — of the same final chain, only with --output_net
+    if (params.output_net.toString().toBoolean()) {
+        NET_CHAINS(
+            CHAINS.out.final_chain,
+            CHAINS.out.chain_reference,
+            CHAINS.out.reference_sizes,
+            CHAINS.out.chain_query
+        )
     }
 
     // — coverage — same final chain, runs only when an annotation is provided.
@@ -614,6 +634,16 @@ workflow FROM_CHAIN_ANTIREPEAT {
     // — Parquet table — the same final chain, only with --parquet_convert
     if (params.parquet_convert.toString().toBoolean()) {
         CHAINTOOLS_CONVERT(FILL_CLEAN_CHAINS.out.final_chain)
+    }
+
+    // — NET — of the same final chain, only with --output_net
+    if (params.output_net.toString().toBoolean()) {
+        NET_CHAINS(
+            FILL_CLEAN_CHAINS.out.final_chain,
+            reference_twobit,
+            reference_chrom_sizes,
+            query_prepared
+        )
     }
 
     // — coverage — same final chain, runs only when an annotation is provided
@@ -735,6 +765,16 @@ workflow FROM_SEGMENTS {
         CHAINTOOLS_CONVERT(FILL_CLEAN_CHAINS.out.final_chain)
     }
 
+    // — NET — of the same final chain, only with --output_net
+    if (params.output_net.toString().toBoolean()) {
+        NET_CHAINS(
+            FILL_CLEAN_CHAINS.out.final_chain,
+            SEGMENTS_TO_PSL.out.chain_reference_twobit,
+            reference_chrom_sizes,
+            SEGMENTS_TO_PSL.out.chain_query_prepared
+        )
+    }
+
     // — coverage — same final chain, runs only when an annotation is provided
     if (params.annotation) {
         CHAINTOOLS_COVERAGE(
@@ -805,6 +845,16 @@ workflow FROM_FILL_CHAINS {
     // — Parquet table — the same final chain, only with --parquet_convert
     if (params.parquet_convert.toString().toBoolean()) {
         CHAINTOOLS_CONVERT(FILL_CLEAN_CHAINS.out.final_chain)
+    }
+
+    // — NET — of the same final chain, only with --output_net
+    if (params.output_net.toString().toBoolean()) {
+        NET_CHAINS(
+            FILL_CLEAN_CHAINS.out.final_chain,
+            reference_twobit,
+            reference_chrom_sizes,
+            query_prepared
+        )
     }
 
     // — coverage — same final chain, runs only when an annotation is provided
@@ -883,6 +933,16 @@ workflow FROM_CLEAN_CHAINS {
     // — Parquet table — the same final chain, only with --parquet_convert
     if (params.parquet_convert.toString().toBoolean()) {
         CHAINTOOLS_CONVERT(CHAINTOOLS_FILTER_CLEANED_CHAINS.out.chain_gz)
+    }
+
+    // — NET — of the same final chain, only with --output_net
+    if (params.output_net.toString().toBoolean()) {
+        NET_CHAINS(
+            CHAINTOOLS_FILTER_CLEANED_CHAINS.out.chain_gz,
+            reference_twobit,
+            reference_chrom_sizes,
+            query_prepared
+        )
     }
 
     // — coverage — same final chain, runs only when an annotation is provided

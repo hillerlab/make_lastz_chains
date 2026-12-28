@@ -148,3 +148,28 @@ chaintools convert --to chain --chain results/07_final/parquet/hg38.mm39.allfill
 ```
 
 DuckDB, Polars and other programs read it too; the columns are described in the [chaintools guide](https://github.com/alejandrogzi/chaintools/blob/master/assets/tools/convert.md#table). The step needs chaintools 0.0.15 or newer and holds the whole chain file in memory.
+
+5. **NET (`NET_CHAINS`, optional):** With `--output_net`, the final chains are also netted, and cut to the NET. `--netting` chooses the NET:
+
+| `--netting` | The NET | Steps |
+|---|---|---|
+| `ccr` *(default)* | The NET of the Hiller Lab, the one `chainc` cleans with: `chainNet -minScore=0`, then `NetFilterNonNested.perl -minScore1 3000` | `netools net --preset ccr` → `netools subset --split-on-insert` |
+| `standard` | The syntenic NET of UCSC: `chainAntiRepeat`, `chainNet -minSpace=1`, `netSyntenic` | `chaintools antirepeat` → `netools net --min-space 1` → `netools syntenic` → `netools subset --split-on-insert` |
+
+Files, in `07_final/net/` (the name says which NET it is):
+
+- `<reference>.<query>.<netting>.net.gz`: the NET. With `standard` every fill has its type (`top`, `syn`, `inv`, `nonSyn`), `qOver`, `qFar` and `qDup`.
+- `<reference>.<query>.<netting>.net.chain.gz`: the chains cut to the fills of the NET, as `netChainSubset -splitOnInsert` writes them. No two of them share a base of the reference.
+- With `--parquet_convert` also `07_final/parquet/<reference>.<query>.<netting>.net.parquet`: the same cut chains as the net layer of the table, with the level, type and score of the fill of each.
+
+```bash
+nextflow run main.nf -params-file params.json -profile docker --output_net --parquet_convert
+
+# the best alignment of a region: one chain per base of the reference
+chaintools query --store results/07_final/parquet/hg38.mm39.ccr.net.parquet --layer net \
+    --region chr17:7,668,421-7,687,490
+```
+
+`standard` has the options of UCSC's `doBlastzChainNet.pl` (`chainNet -minSpace=1`, `netSyntenic`), with two differences: the final chains are netted as they are, without `chainPreNet`, and the chains are cut with `-splitOnInsert`, which UCSC's own `over.chain` files do not use.
+
+The NET is always made from the final chains (`07_final/*.allfilled.chain.gz`), so the ids in it are theirs. For both recipes the files are, byte for byte, what the UCSC programs (kent 482) and `NetFilterNonNested.perl` write. The step needs [netools](https://github.com/alejandrogzi/netools) 0.0.6 or newer. It runs in full runs, with `--array` (one NET per query) and from every `--from` checkpoint. As in `chainc`, query sequences named `*_hap*` or `*_alt*` are left out of the NET unless they hold most of the query's bases.

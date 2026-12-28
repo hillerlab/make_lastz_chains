@@ -56,6 +56,33 @@ if [ "$FAIL" -eq 0 ]; then
   echo "   hspZ --hspthresh / LASTZ_SEGMENTED L+strand / alignZ K L H Y and chaining   OK"
 fi
 
+# ── netting wiring: the two recipes, and both off unless asked for ───────────
+echo ">> wiring: netting"
+NET_FAIL=0
+for flag in "'--preset ccr'" "'--min-space 1 --reference-only'"; do
+  if ! grep -Fq -- "$flag" modules/local/netools/net/main.nf; then
+    echo "!! NETOOLS_NET must pass $flag"
+    NET_FAIL=1
+  fi
+done
+if ! grep -Fq -- '--split-on-insert' modules/local/netools/subset/main.nf; then
+  echo "!! NETOOLS_SUBSET must pass --split-on-insert"
+  NET_FAIL=1
+fi
+if ! grep -Eq "^ *netting *= *'ccr'$" nextflow.config || ! grep -Eq "^ *output_net *= *false$" nextflow.config; then
+  echo "!! the defaults must be netting = 'ccr' and output_net = false"
+  NET_FAIL=1
+fi
+if [ "$(grep -c 'NET_CHAINS($' main.nf)" -ne 5 ] || [ "$(grep -c 'if (params.output_net.toString().toBoolean()) {$' main.nf)" -ne 5 ]; then
+  echo "!! every entry workflow (5) must call NET_CHAINS, and only with --output_net"
+  NET_FAIL=1
+fi
+if [ "$NET_FAIL" -eq 0 ]; then
+  echo "   NETOOLS_NET ccr + standard / NETOOLS_SUBSET --split-on-insert / defaults / 5 entries   OK"
+else
+  FAIL=1
+fi
+
 # ── e2e full pipeline ────────────────────────────────────────────────────────
 echo ">> compare: e2e full pipeline"
 rm -rf assets/tests/work/e2e_results
@@ -84,6 +111,38 @@ if [ -f assets/tests/work/e2e_results/07_final/*.chain.gz ]; then
 else
   echo "!! e2e outputs missing"; FAIL=1
 fi
+
+# ── NET of the e2e final chains (--output_net) ───────────────────────────────
+# The goldens are what kent 482 writes for golden/e2e/final.chain. ccr:
+# chainNet -minScore=0, NetFilterNonNested.perl -minScore1 3000. standard:
+# chainAntiRepeat, chainNet -minSpace=1, netSyntenic. Both: netChainSubset -splitOnInsert.
+net_check() { # net_check <netting>: the NET, the chains cut to it, and their table
+  local n=$1 dir=assets/tests/work/e2e_results/07_final p=test_ref.test_query.$1
+  if [ ! -f "$dir/net/$p.net.gz" ] || [ ! -f "$dir/net/$p.net.chain.gz" ] || [ ! -f "$dir/parquet/$p.net.parquet" ]; then
+    echo "!! e2e  $n outputs missing"; FAIL=1; return
+  fi
+  zcat "$dir/net/$p.net.gz" > "$REPORT/e2e_$n.net"
+  diff "assets/tests/golden/e2e/$n.net" "$REPORT/e2e_$n.net" > "$REPORT/e2e_$n.net.diff" 2>&1 \
+    && printf '   e2e  %-22s OK\n' "$n.net" \
+    || { printf '!! e2e  %-22s DIFF\n' "$n.net"; FAIL=1; }
+  zcat "$dir/net/$p.net.chain.gz" > "$REPORT/e2e_$n.net.chain"
+  diff "assets/tests/golden/e2e/$n.net.chain" "$REPORT/e2e_$n.net.chain" > "$REPORT/e2e_$n.net.chain.diff" 2>&1 \
+    && printf '   e2e  %-22s OK\n' "$n.net.chain" \
+    || { printf '!! e2e  %-22s DIFF\n' "$n.net.chain"; FAIL=1; }
+  # the net layer of the table turned back into chains is the same file
+  docker run --rm -v "$REPO/$dir/parquet:/table:ro" "$NXF_CONTAINER_IMAGE" \
+    chaintools convert --to chain --layer net --chain "/table/$p.net.parquet" \
+    > "$REPORT/e2e_$n.table.chain" 2> "$REPORT/e2e_$n.table.log"
+  diff "assets/tests/golden/e2e/$n.net.chain" "$REPORT/e2e_$n.table.chain" > "$REPORT/e2e_$n.table.diff" 2>&1 \
+    && printf '   e2e  %-22s OK\n' "$n.net.parquet" \
+    || { printf '!! e2e  %-22s DIFF\n' "$n.net.parquet"; FAIL=1; }
+}
+echo ">> compare: NET of the e2e final chains (ccr, then standard on the resumed run)"
+net_check ccr
+# Only the netting tasks are new: all else is taken from the run above.
+"$NF" run main.nf -params-file assets/tests/ci/e2e_params.json -c assets/tests/ci/e2e.config -profile docker -w assets/tests/work/nf_work \
+    -resume --netting standard >"$REPORT/e2e_standard.log" 2>&1 || { echo "!! e2e --netting standard run FAILED — see $REPORT/e2e_standard.log"; FAIL=1; }
+net_check standard
 
 # ── clean-step (CBA) ─────────────────────────────────────────────────────────
 echo ">> compare: clean-step (CBA) pipeline"

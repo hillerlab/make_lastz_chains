@@ -34,7 +34,13 @@ RUN cargo install \
         --locked \
         --root /opt/rust-tools \
         --version 0.0.4 \
-        chainc
+        chainc \
+    && cargo install \
+        --all-features \
+        --locked \
+        --root /opt/rust-tools \
+        --version 0.0.6 \
+        netools
 
 # ---------- Build Stage - LASTZ ----------
 FROM alpine:3.22 AS lastz-builder
@@ -175,6 +181,7 @@ COPY --from=rust-builder /opt/rust-tools/bin/chaintools /usr/local/bin/chaintool
 COPY --from=rust-builder /opt/rust-tools/bin/chromsize /usr/local/bin/chromsize
 COPY --from=rust-builder /opt/rust-tools/bin/psltools /usr/local/bin/psltools
 COPY --from=rust-builder /opt/rust-tools/bin/chainc /usr/local/bin/chainc
+COPY --from=rust-builder /opt/rust-tools/bin/netools /usr/local/bin/netools
 COPY --from=lastz-builder /opt/lastz/bin/lastz /usr/local/bin/lastz
 COPY --from=kent-builder /opt/kent-482/bin/ /usr/local/bin/
 
@@ -210,6 +217,9 @@ RUN chmod 0755 \
     && chromsize --version \
     && psltools --version \
     && chainc --version \
+    && netools --version \
+    && netools net --help | grep -q -- '--preset' \
+    && netools subset --help | grep -q -- '--table' \
     && { lastz --version || test "$?" -eq 1; } \
     && repeat_filler --help >/dev/null \
     && dense_fill.py --help >/dev/null \

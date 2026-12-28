@@ -154,6 +154,18 @@
                     "default": false,
                     "description": "Also write the final chains as a Parquet table sorted by reference position (07_final/parquet/*.parquet), for chaintools query, depth and sql, DuckDB or Polars. Needs chaintools 0.0.15 or newer."
                 },
+                "output_net": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also net the final chains: the NET (07_final/net/*.net.gz) and the chains cut to its fills as netChainSubset -splitOnInsert does (07_final/net/*.net.chain.gz). With parquet_convert these chains are also written as the net layer of the chain table (07_final/parquet/*.net.parquet). Needs netools 0.0.6 or newer.",
+                    "fa_icon": "fas fa-project-diagram"
+                },
+                "netting": {
+                    "type": "string",
+                    "default": "ccr",
+                    "enum": ["ccr", "standard"],
+                    "description": "The NET of output_net. ccr: chainNet -minScore=0 and NetFilterNonNested.perl -minScore1 3000, the NET chainc cleans with (netools net --preset ccr). standard: UCSC's syntenic NET (chaintools antirepeat, netools net --min-space 1, netools syntenic)."
+                },
                 "use_container": {
                     "type": "boolean",
                     "default": true,

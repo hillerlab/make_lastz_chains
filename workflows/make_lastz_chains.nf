@@ -173,6 +173,10 @@ workflow MAKE_LASTZ_CHAINS {
     ch_versions = ch_versions.mix(FILL_CLEAN_CHAINS.out.versions)
 
     emit:
-    final_chain = FILL_CLEAN_CHAINS.out.final_chain
-    versions    = ch_versions
+    final_chain     = FILL_CLEAN_CHAINS.out.final_chain
+    // What NET_CHAINS reads: the genomes the chains were built on
+    chain_reference = ch_chain_reference        // path: reference .2bit
+    reference_sizes = reference_chrom_sz_val    // path: reference chrom sizes
+    chain_query     = ch_chain_query            // tuple per query: (query_name, twobit, chrom_sizes)
+    versions        = ch_versions
 }

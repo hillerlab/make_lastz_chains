@@ -75,6 +75,7 @@ Every full run follows the same seven stages:
 6. Filter           ──► keep chains >= min_chain_score and write 07_final/*.allfilled.chain.gz
 7. QC               ──► compute chain stats (always) and feature coverage (with --annotation);
                         with --parquet_convert, also write the chains as a Parquet table
+8. Net              ──► with --output_net, net the final chains (netools) and cut them to the NET
 ```
 
 ## Plain-Language Glossary
