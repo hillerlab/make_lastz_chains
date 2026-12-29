@@ -57,6 +57,7 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 | `mask_reference_regions_bed` | `""` | BED of reference intervals whose `hspz` anchors are dropped and soft-masked downstream (`alignz`: soft-masked before seeding) |
 | `force_array_masking` | `false` | Mask the arrays (found by `dense_windows`, plus `mask_reference_regions_bed`), align without them, then fill them into the top-level chains |
 | `array_min_anchors` | `100000` | Anchors in a 100 kb × 100 kb block that make it an array (`dense_windows`, `force_array_masking`) |
+| `array_block_anchors` | not set | `alignz`: anchors in a 100 kb × 100 kb block that start the array check, apart from `array_min_anchors`, which stays the threshold of the 10 kb windows. `1`: every 10 kb window with `array_min_anchors` anchors is an array, also when no block is dense |
 | `window_masking_recovery` | `false` | `--aligner lastz`: recover anchor-overflowed jobs with WindowMasker + 5×5 re-runs |
 
 ## Chain Building, Gap Filling, Cleaning & QC

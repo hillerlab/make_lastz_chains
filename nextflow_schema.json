@@ -136,6 +136,11 @@
                     "minimum": 10,
                     "description": "Anchors in a 100 kb x 100 kb block that make DENSE_WINDOWS (or alignZ) report an array, and in a 10 kb window that start a region; windows with a tenth of it extend the region. Lower finds more, smaller arrays."
                 },
+                "array_block_anchors": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "With --aligner alignz: anchors in a 100 kb x 100 kb block that start the array check, apart from --array_min_anchors (which stays the threshold of the 10 kb windows). Not set: --array_min_anchors, as before. With 1 every 10 kb window holding --array_min_anchors anchors becomes an array region, also when no block is dense (a short satellite island of one genome against megabases of the array in the other)."
+                },
                 "lastz_segments_per_job": {
                     "type": "integer",
                     "default": 1,

@@ -60,6 +60,7 @@ Added `--aligner alignz`: [alignZ](https://github.com/hillerlab/alignZ) does the
 - `--from chain_antirepeat` stops when `--axtchain_path` holds the chains of alignZ beside `bundle.*.chain` of another aligner. Before, both were merged, and every chain was there twice.
 - K, L, H and Y (`--lastz_k`, `--lastz_l`, `--lastz_h`, `--lastz_y`) mean what they mean for the other aligners.
 - `--dense_windows` works with the same rule and thresholds, inside `ALIGNZ`. Reports and regions are published in `02_alignz/dense_windows/`.
+- `--array_block_anchors` (not set by default) is the threshold of the 100 kb × 100 kb blocks alone; `--array_min_anchors` stays the threshold of the 10 kb windows. With `1`, every 10 kb window that holds `--array_min_anchors` anchors is an array, also when no block is dense: a short satellite island of one genome against megabases of the array in the other (sheep × red deer: 5.1 M anchors in one window, 26,785 in the densest block). Not set, the blocks use `--array_min_anchors` and the command line of `ALIGNZ` is the one it was.
 - `--mask_reference_regions_bed` is soft-masked into the reference before seeding.
 - `--array` works: one GPU task per query.
 - It needs `-profile gpu` (or `zluda`), like the other GPU aligners. Settings are in `conf/alignz.config` and `conf/alignz_fill.config`. Image: `ghcr.io/hillerlab/alignz`.

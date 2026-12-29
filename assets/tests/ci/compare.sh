@@ -48,6 +48,17 @@ for flag in '--hspthresh ${lastz_k}' '--gappedthresh ${lastz_l}' '--chain-rule $
     FAIL=1
   fi
 done
+# --array_block_anchors: opt-in, and without it the blocks use --array_min_anchors as before
+if ! grep -Fq -- 'params.array_block_anchors != null ? params.array_block_anchors : array_min_anchors' modules/local/alignz/run/main.nf \
+   || ! grep -Fq -- '--dense-block-anchors ${block}' modules/local/alignz/run/main.nf \
+   || ! grep -Fq -- '--dense-window-anchors ${array_min_anchors}' modules/local/alignz/run/main.nf; then
+  echo "!! ALIGNZ must pass --dense-block-anchors \${block} (array_min_anchors unless --array_block_anchors is set) and --dense-window-anchors \${array_min_anchors}"
+  FAIL=1
+fi
+if ! grep -Eq "^ *array_block_anchors *= *null$" nextflow.config; then
+  echo "!! the default of array_block_anchors must be null (not set)"
+  FAIL=1
+fi
 if ! grep -Eq "^ *alignz_chain_rule *= *'chainz'$" nextflow.config; then
   echo "!! the default of alignz_chain_rule must be chainz"
   FAIL=1

@@ -61,10 +61,12 @@ process ALIGNZ {
     def prefix = "${reference_name}.${query_name}"
     def psl    = save_psl.toString().toBoolean() ? "--psl ${prefix}.psl" : ''
     // As DENSE_WINDOWS: a tenth of the threshold extends a region. alignz refuses these options with 'off'.
+    // --array_block_anchors, when set, is the threshold of the blocks alone (the check that starts it all).
+    def block  = params.array_block_anchors != null ? params.array_block_anchors : array_min_anchors
     def dense  = dense_mode == 'off' ? '--dense-windows off' : [
         "--dense-windows ${dense_mode}",
         "--dense-windows-prefix ${prefix}",
-        "--dense-block-anchors ${array_min_anchors}",
+        "--dense-block-anchors ${block}",
         "--dense-window-anchors ${array_min_anchors}",
         "--dense-grow-anchors ${(array_min_anchors as long).intdiv(10)}"
     ].join(' ')

@@ -108,6 +108,9 @@ def showHelp() {
                                       them unmasked and splice those in [default: off]
         --array_min_anchors   INT     Anchors in a 100 kb x 100 kb block that make it an array
                                       [default: 100000]
+        --array_block_anchors INT     alignz: anchors in a block that start the array check, apart
+                                      from --array_min_anchors; 1 = any 10 kb window with
+                                      --array_min_anchors anchors is an array [default: not set]
         --skip_clean_chain            Skip the chain-cleaning step
         --parquet_convert             Also write the final chains as a Parquet table
                                       (07_final/parquet) [default: off]
@@ -278,6 +281,8 @@ def validateArrayMasking() {
     def errors = []
     if (!(params.array_min_anchors.toString().isLong() && (params.array_min_anchors as long) >= 10))
         errors << "  --array_min_anchors must be an integer >= 10 (got '${params.array_min_anchors}')"
+    if (params.array_block_anchors != null && !(params.array_block_anchors.toString().isLong() && (params.array_block_anchors as long) >= 1))
+        errors << "  --array_block_anchors must be an integer >= 1 (got '${params.array_block_anchors}')"
     if (params.mask_reference_regions_bed && !file(params.mask_reference_regions_bed.toString()).exists())
         errors << "  --mask_reference_regions_bed not found: ${params.mask_reference_regions_bed}"
     if (!params.force_array_masking.toString().toBoolean()) return errors

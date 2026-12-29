@@ -19,6 +19,10 @@
 # alignz as --chain-rule chainz and that its final chains hold about the aligned
 # bases of the axtchain run (within 10%).
 #
+# --array_block_anchors is checked last: without it every alignz task above gave
+# the blocks the threshold of the windows, and one more `found` run with 1 must
+# pass it to alignz and still find the regions.
+#
 # Needs a GPU, like compare_aligners.sh:
 #   PROFILE=docker,gpu  (default, NVIDIA)   or   PROFILE=docker,zluda  (AMD)
 # Usage: bash assets/tests/ci/compare_alignz.sh   [NEXTFLOW_BIN=nextflow NF_ARGS='-c site.config']
@@ -91,6 +95,29 @@ if [ "$d" -gt 0 ] && [ $((d * 10)) -ge $((a * 9)) ] && [ $((d * 10)) -le $((a * 
   echo "   default chain rule: $d aligned bases in the final chains (axtchain: $a)"
 else
   echo "!! default chain rule: $d aligned bases in the final chains, axtchain has $a"
+  fail=1
+fi
+
+# --array_block_anchors: not set, the blocks have the threshold of the windows (every run above); set, only the
+# blocks change. With 1 and a window threshold the bundled genomes reach, alignz must still find the regions.
+if grep -hs -- '--dense-block-anchors' "$W"/nf_work/*/*/.command.sh | grep -vqE -- '--dense-block-anchors ([0-9]+) .*--dense-window-anchors \1( |$)'; then
+  echo "!! array_block_anchors: a run without it gave the blocks another threshold than the windows"
+  fail=1
+else
+  echo "   array_block_anchors: not set, blocks and windows have one threshold in $(grep -ls -- '--dense-block-anchors' "$W"/nf_work/*/*/.command.sh | wc -l) alignz tasks"
+fi
+run found.block alignz --alignz_chain_rule axtchain --force_array_masking --array_min_anchors 30 --array_block_anchors 1
+if grep -hs -- '--dense-block-anchors 1 ' "$W"/nf_work/*/*/.command.sh | grep -q -- '--dense-window-anchors 30 '; then
+  echo "   array_block_anchors 1: alignz ran with --dense-block-anchors 1 --dense-window-anchors 30"
+else
+  echo "!! array_block_anchors 1: no alignz task ran with --dense-block-anchors 1 --dense-window-anchors 30"
+  fail=1
+fi
+{ regions found.block reference; regions found.block query; } > "$W/found.block.regions" 2> /dev/null
+if [ -s "$W/found.block.regions" ]; then
+  echo "   array_block_anchors 1: $(wc -l < "$W/found.block.regions") regions"
+else
+  echo "!! array_block_anchors 1: no regions"
   fail=1
 fi
 

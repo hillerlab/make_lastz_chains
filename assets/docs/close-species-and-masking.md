@@ -56,6 +56,8 @@ nextflow run main.nf -params-file params.json -profile docker,gpu \
 
 With `--aligner alignz` the same check, with the same thresholds, runs inside `alignZ` between seeding and extension. Only two things differ: the regions are in `02_alignz/dense_windows/`, and `filter` or `fail` act before the extension on the GPU instead of before `lastz`.
 
+The trigger check looks at blocks, so it misses a short satellite island of one genome that matches megabases of the same satellite all over the other: its anchors pile up in one 10 kb window but are spread over thousands of blocks. Sheep × red deer has 5.1 M anchors in one 10 kb window of the sheep genome while its densest block holds 26,785, and the extension of those anchors runs out of memory. `--array_block_anchors` (`alignz` only) sets the threshold of the blocks apart from `--array_min_anchors`, which stays the threshold of the windows. With `--array_block_anchors 1` every 10 kb window that holds `--array_min_anchors` anchors becomes a region, whatever the blocks say. It is not set by default: the blocks then use `--array_min_anchors`, as before.
+
 > [!NOTE]
 > In `--array` mode with `--dense_windows filter`, reference dense regions found for any triggered query are unioned and soft-masked into the shared reference used downstream by the batch.
 
