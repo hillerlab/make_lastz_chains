@@ -99,6 +99,9 @@ def showHelp() {
         --min_chain_score     INT     Minimum chain score [default: 1000]
         --chain_linear_gap    STR     linearGap model: loose|medium [default: loose]
         --alignz_chain_rule   STR     How alignZ chains: chainz|axtchain|trim [default: chainz]
+        --chainer             STR     Who chains lastz's alignments with --aligner hspz and
+                                      --from segments: axtchain|alignz [default: axtchain].
+                                      alignz: `alignz chain` by --alignz_chain_rule, on CPUs
         --repeat_filler_engine STR    Gap filling: lastz|hspz|alignz [default: alignz with
                                       --aligner alignz, else lastz]
         --skip_fill_chains            Skip the fill-chains step
@@ -189,6 +192,9 @@ def validateAligner() {
     // alignZ chains with axtChain's default scores; a run from a checkpoint does not chain there.
     if (params.aligner == 'alignz' && params.lastz_q && !params.from) {
         errors << "  --lastz_q sets the scores of axtChain, which --aligner alignz does not run: use another aligner with it"
+    }
+    if (params.chainer == 'alignz' && params.aligner != 'hspz') {
+        errors << "  --chainer alignz chains what lastz extends from hspZ's anchors: it needs --aligner hspz (or --from segments)"
     }
 
     if (!(['batched', 'distributed'].contains(params.kegalign_executor))) {
@@ -327,8 +333,20 @@ def validateDenseWindows() {
         [ "  --dense_windows must be one of ${modes.join(', ')} (got '${params.dense_windows}')" ]
 }
 
+def validateChainer() {
+    def errors = []
+    if (!(['axtchain', 'alignz'].contains(params.chainer))) {
+        errors << "  --chainer must be 'axtchain' or 'alignz' (got '${params.chainer}')"
+    }
+    else if (params.chainer == 'alignz' && params.lastz_q) {
+        errors << "  --lastz_q sets the scores of axtChain, which --chainer alignz does not run"
+    }
+    return errors
+}
+
 def validateFullRun() {
     def errors = validateAligner()
+    errors.addAll(validateChainer())
     errors.addAll(validateFillEngine())
     errors.addAll(validateDenseWindows())
     if (!params.reference_name)   errors << "  --reference_name is required"
@@ -394,6 +412,7 @@ def validateFromChainAntirepeat() {
 def validateFromSegments() {
     def errors = validateAliasBase()
     errors.addAll(validateDenseWindows())
+    errors.addAll(validateChainer())
     if (!params.segments_path) errors << "  --segments_path is required (path to dir with *.segments)"
     if (errors) {
         log.error "Parameter validation failed:\n${errors.join('\n')}"
@@ -515,8 +534,8 @@ workflow FULL_RUN {
         log.warn "--mask_reference_regions_bed applies to --aligner hspz and alignz (and --from segments) only; it is ignored with --aligner ${params.aligner}"
     }
 
-    if (params.alignz_chain_rule != 'chainz' && params.aligner != 'alignz' && fillEngine() != 'alignz') {
-        log.warn "--alignz_chain_rule applies to --aligner alignz and --repeat_filler_engine alignz only; it is ignored here"
+    if (params.alignz_chain_rule != 'chainz' && params.aligner != 'alignz' && fillEngine() != 'alignz' && params.chainer != 'alignz') {
+        log.warn "--alignz_chain_rule applies to --aligner alignz, --chainer alignz and --repeat_filler_engine alignz only; it is ignored here"
     }
 
     CHAINS(

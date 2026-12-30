@@ -13,6 +13,9 @@
     written. The PSL lands gzipped, one file per reference chromosome under
     psl/<chrom>/, which CHAIN_BUILD bundles without a split pass.
 
+    --chainer alignz: `alignz chain` reads AXT, so lastz's AXT+ is kept as it is
+    instead, under axt/<chrom>/ with the same names, and no PSL is written.
+
     --lastz_segments_per_job N: one task takes N segments files and runs them
     one after another, each exactly as it runs alone (same lastz calls, same
     psl/<chrom>/<file id>.r<n>.psl.gz names), so the PSL is the same and a pair
@@ -39,15 +42,22 @@ process LASTZ_SEGMENTED {
     val   lastz_h
     val   lastz_l
     val   lastz_y
+    val   keep_axt                             // --chainer alignz: AXT+ for `alignz chain`, no PSL
 
     output:
     // optional: a segments file whose anchors all fail to extend writes no PSL.
     tuple val(meta), path("psl/*/*.psl.gz"), emit: psl, optional: true
+    tuple val(meta), path("axt/*/*.axt.gz"), emit: axt, optional: true
     val   n_segments,                        emit: n_segments   // files this task ran: the integrity count
     path  "versions.yml",                    emit: versions
 
     script:
     n_segments = segments instanceof Collection ? segments.size() : 1
+    def kind = keep_axt.toString().toBoolean() ? 'axt' : 'psl'
+    def sink = kind == 'axt' ? "> pairs/\${safe}.axt" :
+        "| axtToPsl /dev/stdin ${reference_chrom_sizes} ${query_chrom_sizes} pairs/\${safe}.psl"
+    // lastz writes its comment lines into an AXT+ without alignments too
+    def has  = kind == 'axt' ? "grep -qv -e '^#' -e '^\$' \"pairs/\${safe}.axt\"" : "[ -s \"pairs/\${safe}.psl\" ]"
     """
     # One segments file: \$1 the file, \$2 its id (the file name without .segments).
     lastz_one() {
@@ -80,7 +90,7 @@ process LASTZ_SEGMENTED {
         fi
 
         awk -F'\\t' 'NF { print \$1 "\\t" \$4 }' "\$segment" | sort -u > pairs.txt
-        mkdir -p pairs psl
+        mkdir -p pairs ${kind}
         # One PSL per reference chromosome, numbered within this segments file
         # (r1, r2, ...) so names stay unique when bundles from many files are
         # staged together.
@@ -133,12 +143,12 @@ process LASTZ_SEGMENTED {
               --ydrop=${lastz_y} \\
               --strand=\$strand \\
               "\$refseq" "\$qseq" \\
-            | axtToPsl /dev/stdin ${reference_chrom_sizes} ${query_chrom_sizes} pairs/\${safe}.psl
+            ${sink}
 
-            if [ -s "pairs/\${safe}.psl" ]; then
+            if ${has}; then
                 ref_n[\$ref]=\$(( \${#ref_n[@]} + 1 ))
-                mkdir -p "psl/\$ref"
-                gzip -c "pairs/\${safe}.psl" > "psl/\$ref/\${id}.r\${ref_n[\$ref]}.psl.gz"
+                mkdir -p "${kind}/\$ref"
+                gzip -c "pairs/\${safe}.${kind}" > "${kind}/\$ref/\${id}.r\${ref_n[\$ref]}.${kind}.gz"
             fi
             rm -f "pairs/\${safe}".*
         done < refs.txt
@@ -165,12 +175,13 @@ process LASTZ_SEGMENTED {
 
     stub:
     n_segments = segments instanceof Collection ? segments.size() : 1
+    def kind = keep_axt.toString().toBoolean() ? 'axt' : 'psl'
     """
     chrom=\$(awk 'NF { print \$1; exit }' ${reference_chrom_sizes})
     chrom="\${chrom:-${meta.reference}}"
-    mkdir -p "psl/\${chrom}"
+    mkdir -p "${kind}/\${chrom}"
     for segment in ${segments}; do
-        echo | gzip -c > "psl/\${chrom}/\$(basename "\$segment" .segments).r1.psl.gz"
+        echo | gzip -c > "${kind}/\${chrom}/\$(basename "\$segment" .segments).r1.${kind}.gz"
     done
 
     cat <<-END_VERSIONS > versions.yml

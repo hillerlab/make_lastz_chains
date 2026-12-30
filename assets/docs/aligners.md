@@ -54,6 +54,22 @@ Key options:
 
 ---
 
+### Chaining with `alignz chain` (`--chainer alignz`)
+
+```bash
+nextflow run main.nf -params-file params.json -profile docker,gpu --aligner hspz --chainer alignz
+```
+
+hspZ finds the anchors on the GPU and `lastz` extends them on the CPUs, as above; [alignZ](https://github.com/hillerlab/alignZ) then joins the alignments into chains, in the place of `axtChain`:
+
+- `LASTZ_SEGMENTED` keeps `lastz`'s AXT+ (`axt/<chrom>/*.axt.gz`) and writes no PSL. `--save_psl` publishes it under `02_hspz/axt/`.
+- `ALIGNZ_CHAIN` runs `alignz chain` on each bundle of chromosomes, on CPUs: no GPU and no driver. It chains by `--alignz_chain_rule` (default `chainz`, [alignZ's own chainer](#chains)), with `--chain_linear_gap` and `--min_chain_score`, and publishes to `04_axtchain/` as `AXT_CHAIN` does.
+- The `alignz` image must be of commit `5fd3f8d` or later: older ones do not start `alignz chain` without a GPU.
+- `--lastz_q` (scores for `axtChain`) stops the run.
+- Everything after chaining is unchanged. The gap filling is by `--repeat_filler_engine` (default `lastz` here).
+
+The default, `--chainer axtchain`, is `axtChain`, as before. `--from segments` takes `--chainer` too.
+
 ## 3. `alignz` (the whole alignment on one GPU)
 
 `alignZ` finds the anchors like `hspZ` and extends them on the same GPU, inside one program. It also chains the alignments and hands over the chains, so there are no `.segments` files, no `lastz` jobs, no PSL files and no `axtChain` jobs. It also aligns the gaps of the two fill steps.

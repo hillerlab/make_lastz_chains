@@ -67,6 +67,7 @@ Every parameter below can be set in `params.json` (passed with `-params-file`) o
 | `min_chain_score` | `1000` | Minimum chain score for `axtChain`, gap-fill selection, and final chain filtering |
 | `chain_linear_gap` | `loose` | Linear gap model for `axtChain` and `chainc`: `loose` or `medium` |
 | `alignz_chain_rule` | `chainz` | How `alignz` chains the alignment and the filled gaps: `chainz`, [alignZ's own chainer](aligners.md#chains) (needs an `alignz` image of commit `b579751` or later); `axtchain`, by the method of `axtChain`; or `trim`, as `axtchain` and it also [trims chains that lost their start](aligners.md#chains). Arrays (`force_array_masking`) are always chained by `axtChain` |
+| `chainer` | `axtchain` | Who chains `lastz`'s alignments with `--aligner hspz` and `--from segments`: `axtchain`, UCSC's `axtChain`; or `alignz`, [`alignz chain`](aligners.md#chaining-with-alignz-chain---chainer-alignz) by `alignz_chain_rule`, on CPUs (needs an `alignz` image of commit `5fd3f8d` or later) |
 | `bundle_psl_max_bases` | `1000000` | Max total reference bases per `axtChain` bundle (max 1,000 chromosomes per bundle) |
 | `skip_fill_chains` | `false` | Skip the gap-filling stage |
 | `repeat_filler_engine` | `null` | Gap-fill engine: `lastz` (CPU RepeatFiller), `hspz` (GPU `hspZ --paired`, 1 GPU) or `alignz` (GPU, 1 GPU). `null`: `alignz` with `--aligner alignz`, else `lastz` |

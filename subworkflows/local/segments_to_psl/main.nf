@@ -36,6 +36,8 @@ Distributed under the terms of the Apache License, Version 2.0.
     then tells FILL_CLEAN_CHAINS which gaps to align unmasked.
     --lastz_segments_per_job N: N segments files per LASTZ_SEGMENTED task
     instead of one; each file runs as it does alone, so the PSL is the same.
+    --chainer alignz: LASTZ_SEGMENTED keeps lastz's AXT+ instead of PSL, in the
+    same layout, and psl_by_chrom carries those files to ALIGNZ_CHAIN.
 
     Emits: psl_by_chrom — (meta(id, query), reference chromosome, psl.gz), one
            item per file, the CHAIN_BUILD input that skips PSLTOOLS_SPLIT.
@@ -238,7 +240,8 @@ workflow SEGMENTS_TO_PSL {
         ch_lastz.sizes,
         lastz_h,
         lastz_l,
-        lastz_y
+        lastz_y,
+        params.chainer == 'alignz'
     )
     // Every completed task reports the segments files it ran (the script
     // stops unless it ran them all); the PSL output is optional (no
@@ -260,7 +263,9 @@ workflow SEGMENTS_TO_PSL {
 
     // psl/<chrom>/<id>.r<n>.psl.gz: the parent directory names the reference
     // chromosome. A glob output that matched one file arrives as a bare Path.
+    // --chainer alignz: axt/<chrom>/<id>.r<n>.axt.gz, and no PSL.
     ch_psl_by_chrom = LASTZ_SEGMENTED.out.psl
+        .mix( LASTZ_SEGMENTED.out.axt )
         .flatMap { meta, psl ->
             def chain_meta = [ id: "${meta.reference}.${meta.query}".toString(), query: meta.query ]
             [ psl ].flatten().collect { f -> [ chain_meta, f.parent.name, f ] }

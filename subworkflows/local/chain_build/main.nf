@@ -11,6 +11,8 @@ Distributed under the terms of the Apache License, Version 2.0.
     2. bundling       — group chromosome PSL files by total base count; planned
                         here from chrom.sizes, no PSL is copied
     3. AXT_CHAIN      — stream each bundle's files into axtChain (parallel)
+       --chainer alignz: ALIGNZ_CHAIN instead; the bundles then hold lastz's
+       AXT+ (hspZ's LASTZ_SEGMENTED keeps it) and `alignz chain` joins them
     4. CHAINTOOLS_ANTIREPEAT — drop the chains that are mostly repeats
     5. CHAINTOOLS_MERGE — merge all chain files into one compressed chain
 
@@ -24,6 +26,7 @@ Distributed under the terms of the Apache License, Version 2.0.
 */
 
 include { AXT_CHAIN        } from '../../../modules/local/axt_chain/main'
+include { ALIGNZ_CHAIN     } from '../../../modules/local/alignz/chain/main'
 include { CHAINTOOLS_ANTIREPEAT } from '../../../modules/local/chaintools/antirepeat/main'
 include { CHAINTOOLS_MERGE } from '../../../modules/local/chaintools/merge/main'
 include { PSLTOOLS_SPLIT } from '../../../modules/local/psltools/split/main'
@@ -74,7 +77,8 @@ def pslBundles(meta, chroms, files, chrom_sizes, long max_bases, boolean stub_ru
 workflow CHAIN_BUILD {
     take:
     psl_files              // tuple per query: (meta(id, query), [psl files]) — split here
-    psl_by_chrom           // tuple per file:  (meta(id, query), reference chrom, psl[.gz]) — already split
+    psl_by_chrom           // tuple per file:  (meta(id, query), reference chrom, psl[.gz]) — already split;
+                           //                  AXT+ in the PSL's place with --chainer alignz
     chains                 // tuple per file:  (meta(id, query), chain) — already chained
     reference_twobit       // path
     reference_chrom_sizes  // path
@@ -109,18 +113,34 @@ workflow CHAIN_BUILD {
         }
 
     // ── Run axtChain on each bundle in parallel ─────────────────────────────
-    def ch_score_matrix = params.lastz_q ? file(params.lastz_q, checkIfExists: true) : []
-    AXT_CHAIN (
-        ch_bundles.bundle,
-        reference_twobit,
-        ch_bundles.twobit,
-        params.min_chain_score,
-        params.chain_linear_gap,
-        ch_score_matrix
-    )
+    // --chainer alignz: `alignz chain` on the same bundles, of AXT+
+    if (params.chainer == 'alignz') {
+        ALIGNZ_CHAIN (
+            ch_bundles.bundle,
+            reference_twobit,
+            ch_bundles.twobit,
+            params.min_chain_score,
+            params.chain_linear_gap,
+            params.alignz_chain_rule
+        )
+        ch_chained        = ALIGNZ_CHAIN.out.chain
+        ch_chain_versions = ALIGNZ_CHAIN.out.versions
+    } else {
+        def ch_score_matrix = params.lastz_q ? file(params.lastz_q, checkIfExists: true) : []
+        AXT_CHAIN (
+            ch_bundles.bundle,
+            reference_twobit,
+            ch_bundles.twobit,
+            params.min_chain_score,
+            params.chain_linear_gap,
+            ch_score_matrix
+        )
+        ch_chained        = AXT_CHAIN.out.chain
+        ch_chain_versions = AXT_CHAIN.out.versions
+    }
 
     // ── Run anti repeat on each chain ─────────────────────────────────────────
-    ch_chains = AXT_CHAIN.out.chain
+    ch_chains = ch_chained
         .mix( chains )
         .map { meta, chain -> [ meta.query, meta, chain ] }
         .combine( query_genomes, by: 0 )
@@ -146,7 +166,7 @@ workflow CHAIN_BUILD {
     emit:
     merged_chain = CHAINTOOLS_MERGE.out.chain_gz
     versions     = PSLTOOLS_SPLIT.out.versions
-                     .mix( AXT_CHAIN.out.versions,
+                     .mix( ch_chain_versions,
                            CHAINTOOLS_ANTIREPEAT.out.versions,
                            CHAINTOOLS_MERGE.out.versions )
 }

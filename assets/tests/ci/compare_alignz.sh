@@ -19,6 +19,11 @@
 # alignz as --chain-rule chainz and that its final chains hold about the aligned
 # bases of the axtchain run (within 10%).
 #
+# --chainer alignz: hspZ and lastz align, `alignz chain` joins lastz's AXT+. The
+# alignments are the ones alignZ computes, so with the alignz fill engine the
+# final chains must be those of --aligner alignz, for chainz and for axtchain,
+# and the chains of 04_axtchain must come from `alignz chain`, not from axtChain.
+#
 # --array_block_anchors is checked last: without it every alignz task above gave
 # the blocks the threshold of the windows, and one more `found` run with 1 must
 # pass it to alignz and still find the regions.
@@ -97,6 +102,23 @@ else
   echo "!! default chain rule: $d aligned bases in the final chains, axtchain has $a"
   fail=1
 fi
+
+# --chainer alignz
+chains plain.default > "$W/plain.default.chains"
+for rule in chainz axtchain; do
+  run "plain.chainer.$rule" hspz --chainer alignz --alignz_chain_rule "$rule" --repeat_filler_engine alignz
+  chains "plain.chainer.$rule" > "$W/plain.chainer.$rule.chains"
+  # The published chains are links into the task that made them
+  sh="$(dirname "$(readlink -f "$W/plain.chainer.$rule/04_axtchain/bundle.0.chain")")/.command.sh"
+  if grep -qs -- "--chain-rule $rule" "$sh" && ! grep -qs 'axtChain' "$sh"; then
+    echo "   chainer alignz: alignz chain made the chains with --chain-rule $rule, not axtChain"
+  else
+    echo "!! chainer alignz: the chains of 04_axtchain are not from alignz chain --chain-rule $rule"
+    fail=1
+  fi
+done
+same "chainer alignz, final chains (chainz)" "$W/plain.default.chains" "$W/plain.chainer.chainz.chains"
+same "chainer alignz, final chains (axtchain)" "$W/plain.alignz.chains" "$W/plain.chainer.axtchain.chains"
 
 # --array_block_anchors: not set, the blocks have the threshold of the windows (every run above); set, only the
 # blocks change. With 1 and a window threshold the bundled genomes reach, alignz must still find the regions.

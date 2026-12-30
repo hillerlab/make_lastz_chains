@@ -57,6 +57,7 @@ Added `--aligner alignz`: [alignZ](https://github.com/hillerlab/alignZ) does the
 - `--alignz_chain_rule axtchain` chains as `axtChain` 482 does, without four of its faults, so about 2% of the chains differ from a run with another aligner ([why, and by how much](../docs/aligners.md#chains)).
 - `--alignz_chain_rule trim` changes one more thing than `axtchain`, to compare: a chain that lost its start to a better one starts where it scores most.
 - `--lastz_q` (scores for `axtChain`) stops the run with `--aligner alignz`.
+- `--chainer alignz` (default `axtchain`: unchanged) chains with alignZ in a run of `--aligner hspz` or `--from segments`: hspZ finds the anchors, `lastz` extends them on the CPUs, and `ALIGNZ_CHAIN` (`alignz chain`, no GPU) joins `lastz`'s AXT+ by `--alignz_chain_rule` in the place of `axtChain`. Needs an `alignz` image of commit `5fd3f8d` or later ([how it runs](../docs/aligners.md#chaining-with-alignz-chain---chainer-alignz)).
 - `--from chain_antirepeat` stops when `--axtchain_path` holds the chains of alignZ beside `bundle.*.chain` of another aligner. Before, both were merged, and every chain was there twice.
 - K, L, H and Y (`--lastz_k`, `--lastz_l`, `--lastz_h`, `--lastz_y`) mean what they mean for the other aligners.
 - `--dense_windows` works with the same rule and thresholds, inside `ALIGNZ`. Reports and regions are published in `02_alignz/dense_windows/`.

@@ -363,6 +363,12 @@
                     "enum": ["chainz", "axtchain", "trim"],
                     "description": "How alignZ chains: 'chainz' (default), alignZ's own chainer, which scores the bases of every block and chains in two rounds; 'axtchain': as axtChain without its faults; or 'trim': as 'axtchain', and a chain that lost its start to a better one then also starts where it scores most."
                 },
+                "chainer": {
+                    "type": "string",
+                    "default": "axtchain",
+                    "enum": ["axtchain", "alignz"],
+                    "description": "Who chains what lastz extended from hspZ's anchors (--aligner hspz, --from segments): 'axtchain' (default), UCSC's axtChain; 'alignz': `alignz chain` joins lastz's AXT+ by --alignz_chain_rule, on CPUs (needs an alignz image of commit 5fd3f8d or later)."
+                },
                 "chaining_memory": {
                     "type": "integer",
                     "default": 50,

@@ -75,6 +75,8 @@
     "chain_linear_gap": "loose",
     "//4a": "alignz_chain_rule (--aligner alignz, and the alignz gap fill): chainz (default), alignZ's own chainer; axtchain: chains as axtChain does; trim: axtchain, and a chain that lost its start starts where it scores most",
     "alignz_chain_rule": "chainz",
+    "//4b": "chainer (--aligner hspz, --from segments): axtchain (default), UCSC's axtChain; alignz: `alignz chain` joins lastz's alignments by alignz_chain_rule, on CPUs (needs an alignz image of commit 5fd3f8d or later)",
+    "chainer": "axtchain",
     "bundle_psl_max_bases": 1000000,
 
     "//5": "── Fill chains (set skip_fill_chains to true to disable this step) ─────",
